@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Student Dashboard — Washroom Connect{% endblock %}
+
+{% block content %}
+<div class="container section-pad" data-page="dashboard">
+  <div class="section-header-row">
+    <div>
+      <h1>Student Dashboard</h1>
+      <p class="muted">Campus washroom availability and maintenance reports.</p>
+    </div>
+    <div class="actions-row">
+      <a href="{{ url_for('page_locator') }}" class="btn btn-secondary">Washroom Locator</a>
+      <a href="{{ url_for('page_report') }}" class="btn btn-primary">Report an Issue</a>
+    </div>
+  </div>
+
+  <div class="stat-strip mt-md">
+    <div class="stat-strip-cell">
+      <span class="muted small">Washrooms Listed</span>
+      <strong class="mono metric-val" id="stat-washrooms">—</strong>
+    </div>
+    <div class="stat-strip-cell">
+      <span class="muted small">Campus Buildings</span>
+      <strong class="mono metric-val" id="stat-buildings">—</strong>
+    </div>
+    <div class="stat-strip-cell">
+      <span class="muted small">Total Reports</span>
+      <strong class="mono metric-val" id="stat-total">—</strong>
+    </div>
+    <div class="stat-strip-cell">
+      <span class="muted small">Open Reports</span>
+      <strong class="mono metric-val accent" id="stat-pending">—</strong>
+    </div>
+    <div class="stat-strip-cell">
+      <span class="muted small">Resolved</span>
+      <strong class="mono metric-val success" id="stat-resolved">—</strong>
+    </div>
+  </div>
+
+  <div class="action-strip mt-md">
+    <a href="{{ url_for('page_locator') }}" class="action-strip-item">
+      <strong>Find a Washroom</strong>
+      <span class="muted small">Filter by building, floor, and facilities</span>
+    </a>
+    <a href="{{ url_for('page_report') }}" class="action-strip-item">
+      <strong>Report an Issue</strong>
+      <span class="muted small">Log a fixture, hygiene, or safety problem</span>
+    </a>
+    <a href="{{ url_for('page_tracking') }}?id=WC-2026-1001" class="action-strip-item">
+      <strong>Track a Report</strong>
+      <span class="muted small">Check status by report ID (e.g., WC-2026-1001)</span>
+    </a>
+  </div>
+
+  <div class="card mt-lg">
+    <div class="section-header-row">
+      <h2>Your Recent Reports</h2>
+      <a href="{{ url_for('page_tracking') }}" class="text-link small">Track a Report &rarr;</a>
+    </div>
+    <div class="table-wrap mt-sm">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Report ID</th>
+            <th>Issue &amp; Location</th>
+            <th>Priority</th>
+            <th class="text-right">Status</th>
+          </tr>
+        </thead>
+        <tbody id="recent-complaints-body">
+          <tr><td colspan="4" class="muted">Loading recent reports...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="muted small mt-sm">Note: Building listings and washroom records shown above are sample demonstration data.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

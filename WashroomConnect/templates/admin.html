@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}Admin Console — Washroom Connect{% endblock %}
+
+{% block content %}
+<div class="container section-pad" data-page="admin">
+  <div class="section-header-row">
+    <div>
+      <p class="small muted" id="admin-identity">Verifying administrator session...</p>
+      <h1>Admin Console</h1>
+    </div>
+    <div class="actions-row">
+      <button type="button" class="btn btn-secondary" id="tab-complaints-btn">Complaints</button>
+      <button type="button" class="btn btn-secondary" id="tab-washrooms-btn">Washrooms</button>
+      <button type="button" class="btn btn-secondary" id="admin-logout-btn">Sign Out</button>
+    </div>
+  </div>
+
+  <div id="admin-alert" class="alert hidden mt-md" role="alert"></div>
+
+  <div class="metric-grid-5 mt-md" id="admin-kpis">
+    <div class="card"><span class="muted small">Washrooms</span><strong class="mono metric-val" id="adm-washrooms">—</strong></div>
+    <div class="card"><span class="muted small">Total Reports</span><strong class="mono metric-val" id="adm-total">—</strong></div>
+    <div class="card"><span class="muted small">Open</span><strong class="mono metric-val accent" id="adm-pending">—</strong></div>
+    <div class="card"><span class="muted small">Resolved</span><strong class="mono metric-val success" id="adm-resolved">—</strong></div>
+    <div class="card"><span class="muted small">Critical / Safety</span><strong class="mono metric-val critical" id="adm-critical">—</strong></div>
+  </div>
+
+  <!-- Module H: Complaints Triage -->
+  <section id="admin-complaints-section" class="mt-lg">
+    <div class="card filter-bar">
+      <input type="text" id="adm-search" placeholder="Search complaint ID or washroom..." />
+      <select id="adm-filter-status">
+        <option value="">All Statuses</option>
+        <option value="Submitted">Submitted</option>
+        <option value="Under Review">Under Review</option>
+        <option value="In Progress">In Progress</option>
+        <option value="Resolved">Resolved</option>
+        <option value="Rejected">Rejected</option>
+      </select>
+      <select id="adm-filter-priority">
+        <option value="">All Priorities</option>
+        <option value="Critical">Critical</option>
+        <option value="High">High</option>
+        <option value="Medium">Medium</option>
+        <option value="Low">Low</option>
+      </select>
+      <button type="button" id="adm-refresh-btn" class="btn btn-secondary">Apply</button>
+    </div>
+
+    <div class="card mt-md">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Category &amp; Washroom</th>
+              <th>Priority</th>
+              <th>Status</th>
+              <th class="text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="admin-complaints-body">
+            <tr><td colspan="5" class="muted">Loading complaints...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <form id="complaint-edit-form" class="card mt-md hidden">
+      <h2 id="edit-complaint-title">Update Complaint</h2>
+      <p class="muted small" id="edit-complaint-desc"></p>
+      <input type="hidden" id="edit-complaint-id" />
+      <div class="form-grid mt-sm">
+        <div class="form-group">
+          <label for="edit-status">Status</label>
+          <select id="edit-status">
+            <option value="Submitted">Submitted</option>
+            <option value="Under Review">Under Review</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Resolved">Resolved</option>
+            <option value="Rejected">Rejected</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="edit-priority">Priority</label>
+          <select id="edit-priority">
+            <option value="Low">Low</option>
+            <option value="Medium">Medium</option>
+            <option value="High">High</option>
+            <option value="Critical">Critical</option>
+          </select>
+          <p class="muted small mt-xs">Recommended by issue category; review and adjust as needed.</p>
+        </div>
+        <div class="form-group full-width">
+          <label for="edit-remarks">Maintenance Remarks</label>
+          <textarea id="edit-remarks" rows="3" placeholder="Add technician update or inspection notes..."></textarea>
+        </div>
+      </div>
+      <div class="actions-row mt-sm">
+        <button type="submit" class="btn btn-primary">Save Update to SQLite</button>
+        <button type="button" id="cancel-edit-complaint" class="btn btn-secondary">Close</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Module I: Washroom Management -->
+  <section id="admin-washrooms-section" class="mt-lg hidden">
+    <form id="washroom-create-form" class="card form-grid">
+      <h2 class="full-width">Add New Washroom Record</h2>
+      <div class="form-group"><label for="wr-code">Code *</label><input id="wr-code" required placeholder="WR-C-101" /></div>
+      <div class="form-group"><label for="wr-name">Washroom Name *</label><input id="wr-name" required /></div>
+      <div class="form-group"><label for="wr-building">Building *</label><input id="wr-building" required placeholder="Academic Block A (Demo)" /></div>
+      <div class="form-group"><label for="wr-floor">Floor *</label><input id="wr-floor" required placeholder="1st Floor" /></div>
+      <div class="form-group"><label for="wr-block">Block / Wing *</label><input id="wr-block" required placeholder="East Wing" /></div>
+      <div class="form-group">
+        <label for="wr-gender">Gender Category *</label>
+        <select id="wr-gender"><option>Men</option><option>Women</option><option>All-Gender / Accessible</option></select>
+      </div>
+      <div class="form-group">
+        <label for="wr-access">Accessibility *</label>
+        <select id="wr-access"><option>Wheelchair Accessible</option><option>Wheelchair Accessible + Grab Bars</option><option>Standard Access</option></select>
+      </div>
+      <div class="form-group">
+        <label for="wr-status">Operational Status *</label>
+        <select id="wr-status"><option>Operational</option><option>Partially Operational</option><option>Maintenance Scheduled</option><option>Temporarily Closed</option></select>
+      </div>
+      <div class="form-group full-width">
+        <label for="wr-facilities">Facilities (comma-separated)</label>
+        <input id="wr-facilities" value="Jet Sprays, Mirrors, Soap Dispensers, Cubicle Hooks, Dustbins" />
+      </div>
+      <div class="form-group full-width">
+        <button type="submit" class="btn btn-primary">Save New Washroom</button>
+      </div>
+    </form>
+
+    <div class="card mt-md">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Code &amp; Name</th>
+              <th>Building &amp; Floor</th>
+              <th>Status</th>
+              <th class="text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="admin-washrooms-body">
+            <tr><td colspan="4" class="muted">Loading washrooms...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+{% endblock %}

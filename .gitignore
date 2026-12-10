@@ -1,0 +1,28 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Database files
+instance/*.db
+instance/*.db-shm
+instance/*.db-wal
+
+# Environment secrets
+.env
+.env.local
+.env.*
+!.env.example
+
+# Dependencies and builds
+node_modules/
+dist/
+build/

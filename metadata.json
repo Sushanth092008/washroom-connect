@@ -1,0 +1,6 @@
+{
+  "name": "Washroom Connect",
+  "description": "Smart Campus Washroom Locator and Facility Management System for finding campus washrooms, inspecting facilities, reporting maintenance issues, and managing resolutions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

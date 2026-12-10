@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="csrf-token" content="{{ csrf_token }}" />
+    <title>{% block title %}Washroom Connect — Smart Campus Washroom Locator{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a href="{{ url_for('page_index') }}" class="brand">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <rect width="28" height="28" rx="7" fill="#F47721" />
+            <path d="M7.5 10.5L10.2 18.5L14 11.8L17.8 18.5L20.5 10.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="14" cy="7.5" r="1.4" fill="#FFFFFF" />
+          </svg>
+          <span>Washroom Connect</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary navigation">
+          <a href="{{ url_for('page_dashboard') }}" class="{% if active_page == 'dashboard' %}active{% endif %}">Dashboard</a>
+          <a href="{{ url_for('page_locator') }}" class="{% if active_page == 'locator' %}active{% endif %}">Locator</a>
+          <a href="{{ url_for('page_tracking') }}" class="{% if active_page == 'tracking' %}active{% endif %}">Track a Report</a>
+          <a href="{{ url_for('page_admin') }}" class="{% if active_page == 'admin' %}active{% endif %}">Admin</a>
+        </nav>
+
+        <div class="topbar-action">
+          <a href="{{ url_for('page_report') }}" class="btn btn-primary">Report an Issue</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="page-main">
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong>Washroom Connect</strong> &middot; Find. Check. Report. &middot; B.Tech CSE IPS Project (Python Flask + SQLite)
+        </div>
+        <div class="footer-links">
+          <a href="{{ url_for('page_dashboard') }}">Dashboard</a>
+          <a href="{{ url_for('page_locator') }}">Locator</a>
+          <a href="{{ url_for('page_tracking') }}">Track a Report</a>
+          <a href="{{ url_for('page_login') }}">Admin Login</a>
+        </div>
+      </div>
+    </footer>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    {% block scripts %}{% endblock %}
+  </body>
+</html>

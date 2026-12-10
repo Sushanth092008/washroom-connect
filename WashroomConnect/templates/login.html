@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Administrator Login — Washroom Connect{% endblock %}
+
+{% block content %}
+<div class="container section-pad auth-wrap" data-page="login">
+  <div class="card auth-card">
+    <h1 id="auth-heading">Administrator Sign In</h1>
+    <p class="muted small mt-xs" id="auth-subtitle">Sign in with your administrator credentials to review reports and manage washrooms.</p>
+
+    <div id="auth-alert" class="alert hidden mt-sm" role="alert"></div>
+
+    <form id="admin-login-form" class="mt-md form-stack">
+      <div class="form-group">
+        <label for="login-email">Administrator Email</label>
+        <input type="email" id="login-email" required placeholder="admin@campus-demo.edu" />
+      </div>
+      <div class="form-group">
+        <label for="login-password">Password</label>
+        <input type="password" id="login-password" required />
+      </div>
+      <button type="submit" class="btn btn-primary full-btn">Sign In</button>
+    </form>
+
+    <form id="admin-setup-form" class="mt-md form-stack hidden">
+      <div class="form-group">
+        <label for="setup-name">Administrator Name</label>
+        <input type="text" id="setup-name" value="Campus Facility Admin" required />
+      </div>
+      <div class="form-group">
+        <label for="setup-email">Administrator Email</label>
+        <input type="email" id="setup-email" required />
+      </div>
+      <div class="form-group">
+        <label for="setup-password">Choose Password (min 8 chars)</label>
+        <input type="password" id="setup-password" required minlength="8" />
+      </div>
+      <button type="submit" class="btn btn-primary full-btn">Create Admin Account &amp; Sign In</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Washroom Details — Washroom Connect{% endblock %}
+
+{% block content %}
+<div class="container section-pad" data-page="details" data-washroom-id="{{ washroom_id }}">
+  <a href="{{ url_for('page_locator') }}" class="text-link small">&larr; Back to Washroom Locator</a>
+
+  <div class="card mt-md" id="washroom-detail-card">
+    <p class="muted">Loading washroom details...</p>
+  </div>
+
+  <div class="card mt-md" style="padding:0;overflow:hidden;">
+    <div style="padding:16px 22px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+      <h2 style="font-size:1rem;">Open Maintenance Reports</h2>
+      <span class="muted small">Select a report to view status updates and history</span>
+    </div>
+    <div id="washroom-complaints-list">
+      <p class="muted small" style="padding:20px 22px;">Checking active reports...</p>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

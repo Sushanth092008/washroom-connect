@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Washroom Connect — Campus Washroom Facilities, Made Easier{% endblock %}
+
+{% block content %}
+<section class="container hero">
+  <div class="hero-copy">
+    <p class="kicker">Find. Check. Report.</p>
+    <h1>Campus Washroom Facilities, Made Easier.</h1>
+    <p class="lead">
+      Find washrooms by building and floor, check which facilities are working, and report maintenance problems directly to campus staff.
+    </p>
+    <div class="actions-row">
+      <a href="{{ url_for('page_locator') }}" class="btn btn-primary btn-lg">Find a Washroom</a>
+      <a href="{{ url_for('page_report') }}" class="btn btn-secondary btn-lg">Report an Issue</a>
+      <a href="{{ url_for('page_dashboard') }}" class="text-link">Student Dashboard &rarr;</a>
+    </div>
+  </div>
+
+  <div class="card hero-summary-card">
+    <h3>Campus Overview</h3>
+    <p class="muted small">Current counts from sample campus demonstration records.</p>
+    <div class="metric-grid-2" id="landing-stats">
+      <div class="metric-cell">
+        <span class="muted small">Washrooms Listed</span>
+        <strong class="mono metric-val" id="home-washrooms">—</strong>
+      </div>
+      <div class="metric-cell">
+        <span class="muted small">Sample Buildings</span>
+        <strong class="mono metric-val" id="home-buildings">—</strong>
+      </div>
+      <div class="metric-cell">
+        <span class="muted small">Open Reports</span>
+        <strong class="mono metric-val accent" id="home-pending">—</strong>
+      </div>
+      <div class="metric-cell">
+        <span class="muted small">Resolved Reports</span>
+        <strong class="mono metric-val success" id="home-resolved">—</strong>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section-white">
+  <div class="container">
+    <h2>How Washroom Connect Works</h2>
+    <div class="grid-3 mt-md">
+      <div class="card">
+        <p class="mono accent small">Step 01</p>
+        <h3>Locate by Building &amp; Floor</h3>
+        <p class="muted">Browse manually registered campus washrooms by building, floor, wing, gender category, and wheelchair accessibility.</p>
+      </div>
+      <div class="card">
+        <p class="mono accent small">Step 02</p>
+        <h3>Report a Maintenance Issue</h3>
+        <p class="muted">Choose from ten predefined issue categories, with automatic priority elevation for slippery floors and malfunctioning door locks.</p>
+      </div>
+      <div class="card">
+        <p class="mono accent small">Step 03</p>
+        <h3>Track Resolution Progress</h3>
+        <p class="muted">Use your unique Complaint ID to view every status change and administrator maintenance remark.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="container section-pad">
+  <div class="section-header-row">
+    <div>
+      <h2>Understanding Campus Washroom Challenges</h2>
+      <p class="muted">Based on our campus research, we identified ten facility and maintenance challenges. Washroom Connect provides a centralized platform for students to report and track these issues.</p>
+    </div>
+    <a href="{{ url_for('page_report') }}" class="btn btn-primary">
+      Report an Issue
+    </a>
+  </div>
+
+  <div class="grid-2 mt-md">
+    {% for cat in ten_observations %}
+    <div class="card {% if cat.is_primary_observation %}card-highlight{% endif %}">
+      <p class="mono muted small">
+        Issue Category {{ '%02d'|format(cat.id) }}
+        {% if cat.is_primary_observation %} &middot; <span class="accent">Primary Research Finding</span>{% endif %}
+        {% if cat.is_safety_concern %} &middot; Safety Priority{% endif %}
+      </p>
+      <h3>{{ cat.name }}</h3>
+      <p class="muted small">{{ cat.description }}</p>
+      <p class="muted small mt-xs"><strong>Recommended Priority:</strong> {{ cat.suggested_priority }}</p>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

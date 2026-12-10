@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Track a Report — Washroom Connect{% endblock %}
+
+{% block content %}
+<div class="container section-pad" data-page="tracking">
+  <h1>Track a Report</h1>
+  <p class="muted">Enter a report ID to check its current status and any notes from campus staff.</p>
+
+  <form id="tracking-form" class="card mt-md tracking-bar">
+    <input type="text" id="track-input" class="mono" placeholder="e.g., WC-2026-1001" aria-label="Report ID" required />
+    <button type="submit" class="btn btn-primary">Track Report</button>
+  </form>
+
+  <p class="muted small mt-xs">
+    Try a sample ID:
+    <button type="button" class="link-btn mono sample-id-btn" data-id="WC-2026-1001">WC-2026-1001</button> &middot;
+    <button type="button" class="link-btn mono sample-id-btn" data-id="WC-2026-1002">WC-2026-1002</button> &middot;
+    <button type="button" class="link-btn mono sample-id-btn" data-id="WC-2026-1003">WC-2026-1003</button> &middot;
+    <button type="button" class="link-btn mono sample-id-btn" data-id="WC-2026-1008">WC-2026-1008</button>
+  </p>
+
+  <div id="tracking-alert" class="alert hidden mt-md" role="alert"></div>
+  <div id="tracking-result" class="mt-md hidden"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

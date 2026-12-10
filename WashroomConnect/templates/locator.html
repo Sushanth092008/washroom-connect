@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Washroom Locator — Washroom Connect{% endblock %}
+
+{% block content %}
+<div class="container section-pad" data-page="locator">
+  <h1>Washroom Locator</h1>
+  <p class="muted">Filter by building, floor, or category to check facilities and open maintenance reports.</p>
+
+  <div class="card mt-md filter-bar">
+    <div class="form-group">
+      <label for="filter-building">1. Building</label>
+      <select id="filter-building"><option value="">All Buildings</option></select>
+    </div>
+    <div class="form-group">
+      <label for="filter-floor">2. Floor</label>
+      <select id="filter-floor"><option value="">All Floors</option></select>
+    </div>
+    <div class="form-group">
+      <label for="filter-gender">3. Gender Category</label>
+      <select id="filter-gender">
+        <option value="">All Categories</option>
+        <option value="Men">Men</option>
+        <option value="Women">Women</option>
+        <option value="All-Gender / Accessible">All-Gender / Accessible</option>
+      </select>
+    </div>
+    <div class="form-group align-end">
+      <button type="button" id="reset-locator-btn" class="btn btn-secondary">Reset Filters</button>
+    </div>
+  </div>
+
+  <p class="muted small mt-md" id="locator-count"></p>
+  <div class="grid-2 mt-sm" id="washroom-list">
+    <div class="card"><p class="muted">Loading washrooms...</p></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

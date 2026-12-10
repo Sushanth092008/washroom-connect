@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Report an Issue — Washroom Connect{% endblock %}
+
+{% block content %}
+<div class="container section-pad" data-page="report">
+  <h1>Report an Issue</h1>
+  <p class="muted">Select the washroom and issue category below. Safety issues are automatically flagged for faster review.</p>
+
+  <div id="report-alert" class="alert hidden mt-md" role="alert"></div>
+
+  <div id="report-success" class="card mt-md hidden" role="status" aria-live="polite">
+    <h2 class="success">Report Submitted</h2>
+    <p class="muted small">Save this report ID to check repair progress:</p>
+    <p class="mono metric-val accent mt-sm" id="created-complaint-id"></p>
+    <p class="small mt-sm" id="created-complaint-summary"></p>
+    <p class="muted small mt-xs" id="created-complaint-location"></p>
+    <div class="actions-row mt-md">
+      <a id="created-track-link" href="{{ url_for('page_tracking') }}" class="btn btn-primary">Track This Report</a>
+      <button type="button" id="submit-another-btn" class="btn btn-secondary">Submit Another Report</button>
+    </div>
+  </div>
+
+  <form id="issue-report-form" class="card mt-md form-grid">
+    <div class="form-group">
+      <label for="reporter_name">Student Name or Display Name *</label>
+      <input type="text" id="reporter_name" required minlength="2" maxlength="80" placeholder="e.g., Sushanth R." />
+    </div>
+
+    <div class="form-group">
+      <label for="report_building">Building *</label>
+      <select id="report_building"><option value="">All sample buildings</option></select>
+    </div>
+
+    <div class="form-group">
+      <label for="report_floor">Floor</label>
+      <select id="report_floor"><option value="">All floors</option></select>
+    </div>
+
+    <div class="form-group">
+      <label for="washroom_id">Washroom *</label>
+      <select id="washroom_id" required><option value="">Select washroom...</option></select>
+    </div>
+
+    <div class="form-group full-width">
+      <label for="category">Select Issue Category *</label>
+      <select id="category" required>
+        <option value="">Choose the issue category you encountered...</option>
+        {% for cat in ten_observations %}
+        <option value="{{ cat.name }}" data-priority="{{ cat.suggested_priority }}" data-safety="{{ '1' if cat.is_safety_concern else '0' }}">
+          Issue Category {{ '%02d'|format(cat.id) }}: {{ cat.name }} — Recommended Priority: {{ cat.suggested_priority }}
+        </option>
+        {% endfor %}
+      </select>
+      <p id="safety-notice" class="small critical hidden mt-xs">
+        Safety concern detected: priority automatically set to High/Critical for rapid administrative review.
+      </p>
+    </div>
+
+    <div class="form-group">
+      <label for="priority">Priority Level *</label>
+      <select id="priority" required>
+        <option value="Low">Low</option>
+        <option value="Medium" selected>Medium</option>
+        <option value="High">High</option>
+        <option value="Critical">Critical</option>
+      </select>
+      <p class="muted small mt-xs">The system recommends a priority based on your selected issue category; administrators can review and adjust it during triage.</p>
+    </div>
+
+    <div class="form-group full-width">
+      <label for="description">Description (10–1000 characters) *</label>
+      <textarea id="description" rows="4" required minlength="10" maxlength="1000" placeholder="Describe the fixture, cubicle number, or safety hazard clearly..."></textarea>
+    </div>
+
+    <div class="form-group full-width actions-row">
+      <button type="submit" class="btn btn-primary" id="submit-report-btn">Submit Maintenance Report</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}
