@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, RefreshCw, RotateCcw, Search } from 'lucide-react';
 import { api } from '../lib/api';
 import type { Complaint, Washroom } from '../types/washroom';
 import {
@@ -28,6 +28,11 @@ export function WashroomLocator({
   const [selectedBuilding, setSelectedBuilding] = useState(initialBuilding);
   const [selectedFloor, setSelectedFloor] = useState('');
   const [selectedGender, setSelectedGender] = useState('');
+  const [selectedStatus, setSelectedStatus] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
+  const [wheelchairOnly, setWheelchairOnly] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,6 +41,8 @@ export function WashroomLocator({
   const [detailWashroom, setDetailWashroom] = useState<Washroom | null>(null);
   const [unresolvedComplaints, setUnresolvedComplaints] = useState<Complaint[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailReloadNonce, setDetailReloadNonce] = useState(0);
 
   // Inline report history state inside Washroom Details
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
@@ -58,6 +65,7 @@ export function WashroomLocator({
         building: selectedBuilding || undefined,
         floor: selectedFloor || undefined,
         gender: selectedGender || undefined,
+        status: selectedStatus || undefined,
       })
       .then((res) => {
         if (!active) return;
@@ -76,7 +84,7 @@ export function WashroomLocator({
     return () => {
       active = false;
     };
-  }, [selectedBuilding, selectedFloor, selectedGender]);
+  }, [selectedBuilding, selectedFloor, selectedGender, selectedStatus, reloadNonce]);
 
   useEffect(() => {
     setSelectedReportId(null);
@@ -87,11 +95,13 @@ export function WashroomLocator({
     if (selectedWashroomId === null) {
       setDetailWashroom(null);
       setUnresolvedComplaints([]);
+      setDetailError(null);
       return;
     }
 
     let active = true;
     setDetailLoading(true);
+    setDetailError(null);
     api
       .getWashroomDetails(selectedWashroomId)
       .then((res) => {
@@ -99,9 +109,10 @@ export function WashroomLocator({
         setDetailWashroom(res.washroom);
         setUnresolvedComplaints(res.unresolved_complaints);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
         setDetailWashroom(null);
+        setDetailError(err instanceof Error ? err.message : 'Unable to load washroom details.');
       })
       .finally(() => {
         if (active) setDetailLoading(false);
@@ -110,7 +121,7 @@ export function WashroomLocator({
     return () => {
       active = false;
     };
-  }, [selectedWashroomId]);
+  }, [selectedWashroomId, detailReloadNonce]);
 
   const loadReportHistory = async (complaintId: string) => {
     setReportLoadingId(complaintId);
@@ -154,8 +165,36 @@ export function WashroomLocator({
     setSelectedBuilding('');
     setSelectedFloor('');
     setSelectedGender('');
+    setSelectedStatus('');
+    setSearchQuery('');
+    setSelectedFacilities([]);
+    setWheelchairOnly(false);
     setSelectedWashroomId(null);
   };
+
+  const toggleFacilityFilter = (facility: string) => {
+    setSelectedFacilities((prev) =>
+      prev.includes(facility) ? prev.filter((f) => f !== facility) : [...prev, facility]
+    );
+  };
+
+  const filteredWashrooms = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return washrooms.filter((w) => {
+      if (q) {
+        const hay = `${w.washroom_name} ${w.washroom_code} ${w.building} ${w.floor} ${w.block}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (wheelchairOnly && !w.accessibility.toLowerCase().includes('wheelchair')) {
+        return false;
+      }
+      if (selectedFacilities.length > 0) {
+        const hasAll = selectedFacilities.every((f) => w.facilities.includes(f));
+        if (!hasAll) return false;
+      }
+      return true;
+    });
+  }, [washrooms, searchQuery, wheelchairOnly, selectedFacilities]);
 
   // Module D: Individual Washroom Details View
   if (selectedWashroomId !== null) {
@@ -173,7 +212,7 @@ export function WashroomLocator({
           </Button>
         </div>
 
-        {detailLoading || !detailWashroom ? (
+        {detailLoading ? (
           <div className="wc-card p-6 sm:p-7 space-y-6">
             <div className="space-y-2.5">
               <Skeleton className="h-8 w-80 max-w-full" />
@@ -185,6 +224,21 @@ export function WashroomLocator({
             </div>
             <Skeleton className="h-20 w-full" />
           </div>
+        ) : detailError || !detailWashroom ? (
+          <Banner tone="error" title="Could not load washroom details">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>{detailError || 'Washroom record could not be loaded.'}</span>
+              <div className="flex items-center gap-2">
+                <Button variant="secondary" size="sm" onClick={() => setDetailReloadNonce((n) => n + 1)}>
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Try Again
+                </Button>
+                <Button variant="tertiary" size="sm" onClick={() => setSelectedWashroomId(null)}>
+                  Back to Locator
+                </Button>
+              </div>
+            </div>
+          </Banner>
         ) : (
           <div className="space-y-6">
             {/* Primary Washroom Details Card */}
@@ -496,11 +550,23 @@ export function WashroomLocator({
   }
 
   // Module C: Washroom Locator
-  const hasFilters = Boolean(selectedBuilding || selectedFloor || selectedGender);
+  const hasFilters = Boolean(
+    selectedBuilding ||
+      selectedFloor ||
+      selectedGender ||
+      selectedStatus ||
+      searchQuery.trim() ||
+      wheelchairOnly ||
+      selectedFacilities.length > 0
+  );
   const activeFilterLabels = [
+    searchQuery.trim() ? `"${searchQuery.trim()}"` : '',
     selectedBuilding,
     selectedFloor,
     selectedGender,
+    selectedStatus,
+    wheelchairOnly ? 'Wheelchair Accessible' : '',
+    ...selectedFacilities,
   ].filter(Boolean);
 
   return (
@@ -525,7 +591,43 @@ export function WashroomLocator({
 
       {/* Filters */}
       <section aria-label="Washroom filters" className="wc-card p-5 sm:p-6 space-y-5">
-        <div>
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-center">
+          <div className="md:col-span-8 relative">
+            <Search
+              className="w-4 h-4 text-[#666E7A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by washroom name, code (e.g., WR-A-G01), or block..."
+              aria-label="Search washrooms"
+              className="wc-input pl-10 pr-3.5 py-2 text-[13.5px]"
+            />
+          </div>
+          <div className="md:col-span-4">
+            <select
+              id="locator-status"
+              value={selectedStatus}
+              onChange={(e) => setSelectedStatus(e.target.value)}
+              aria-label="Filter by operational status"
+              className={`wc-input min-h-[38px] sm:min-h-[36px] px-3 py-1.5 text-[13.5px] cursor-pointer ${
+                selectedStatus
+                  ? '!border-[#F47721] !bg-[#FFF8F3] font-medium text-[#1C2026]'
+                  : ''
+              }`}
+            >
+              <option value="">All Operational Statuses</option>
+              <option value="Operational">Operational</option>
+              <option value="Partially Operational">Partially Operational</option>
+              <option value="Maintenance Scheduled">Maintenance Scheduled</option>
+              <option value="Temporarily Closed">Temporarily Closed</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-[#E5E2DC]">
           <div className="flex items-center justify-between gap-2 mb-2.5">
             <p className="text-[12.5px] font-semibold text-[#4B5260]">Building</p>
             {selectedBuilding && (
@@ -636,10 +738,64 @@ export function WashroomLocator({
             </select>
           </div>
         </div>
+
+        {/* Facility & Accessibility Quick Filters */}
+        <div className="pt-4 border-t border-[#E5E2DC]">
+          <p className="text-[12.5px] font-semibold text-[#4B5260] mb-2.5">
+            Accessibility &amp; Facilities
+          </p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by accessibility and facilities">
+            <button
+              type="button"
+              aria-pressed={wheelchairOnly}
+              onClick={() => setWheelchairOnly((v) => !v)}
+              className={`min-h-[34px] px-3 py-1 text-[12.5px] font-medium rounded-md border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F47721] ${
+                wheelchairOnly
+                  ? 'bg-[#F47721] text-white border-[#DC6412]'
+                  : 'bg-[#FAF9F7] text-[#3B4250] border-[#E5E2DC] hover:border-[#F47721]/50 hover:bg-[#FFF8F3]'
+              }`}
+            >
+              Wheelchair Accessible
+            </button>
+            {['Soap Dispensers', 'Jet Sprays', 'Mirrors', 'Cubicle Hooks'].map((facility) => {
+              const active = selectedFacilities.includes(facility);
+              return (
+                <button
+                  key={facility}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleFacilityFilter(facility)}
+                  className={`min-h-[34px] px-3 py-1 text-[12.5px] font-medium rounded-md border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F47721] ${
+                    active
+                      ? 'bg-[#F47721] text-white border-[#DC6412]'
+                      : 'bg-[#FAF9F7] text-[#3B4250] border-[#E5E2DC] hover:border-[#F47721]/50 hover:bg-[#FFF8F3]'
+                  }`}
+                >
+                  {facility}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
       {/* Results */}
-      {error && <Banner tone="error">{error}</Banner>}
+      {error && (
+        <Banner tone="error" title="Could not load washrooms">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={loading}
+              onClick={() => setReloadNonce((n) => n + 1)}
+            >
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              Try Again
+            </Button>
+          </div>
+        </Banner>
+      )}
 
       {loading && washrooms.length === 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
@@ -668,7 +824,7 @@ export function WashroomLocator({
             </div>
           ))}
         </div>
-      ) : washrooms.length === 0 ? (
+      ) : error && washrooms.length === 0 ? null : filteredWashrooms.length === 0 ? (
         <div className="wc-card p-10 text-center">
           <p className="font-display text-[16px] font-bold text-[#1C2026]">
             No washrooms match your filters
@@ -693,8 +849,8 @@ export function WashroomLocator({
               aria-live="polite"
               className="text-[13px] font-medium text-[#666E7A] tabular-nums"
             >
-              Showing <span className="text-[#1C2026] font-semibold">{washrooms.length}</span>{' '}
-              {washrooms.length === 1 ? 'washroom' : 'washrooms'}
+              Showing <span className="text-[#1C2026] font-semibold">{filteredWashrooms.length}</span>{' '}
+              {filteredWashrooms.length === 1 ? 'washroom' : 'washrooms'}
               {activeFilterLabels.length > 0 && (
                 <span className="text-[#666E7A] font-normal">
                   {' '}
@@ -714,7 +870,7 @@ export function WashroomLocator({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-            {washrooms.map((w) => (
+            {filteredWashrooms.map((w) => (
               <article
                 key={w.id}
                 className="wc-card-interactive p-5 sm:p-6 flex flex-col justify-between group"

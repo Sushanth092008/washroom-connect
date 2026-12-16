@@ -130,13 +130,15 @@
   cursor: not-allowed;
 }
 
-/* Subtle, restrained opacity entrance (<= 180ms) */
+/* Subtle, restrained opacity & micro-slide entrance (<= 180ms) */
 @keyframes wcFadeIn {
   from {
     opacity: 0;
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
+    transform: translateY(0);
   }
 }
 

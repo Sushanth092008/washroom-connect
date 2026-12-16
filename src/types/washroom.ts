@@ -217,3 +217,56 @@ export const FACILITY_OPTIONS: string[] = [
   'Exhaust Ventilation',
   'Wheelchair Grab Bars',
 ];
+
+export type FeedbackCategory =
+  | 'Cleanliness'
+  | 'Facilities and equipment'
+  | 'Accessibility'
+  | 'Overall experience';
+
+export const FEEDBACK_CATEGORIES: Array<{
+  name: FeedbackCategory;
+  description: string;
+}> = [
+  {
+    name: 'Cleanliness',
+    description: 'Hygiene, floor condition, odour, and waste bin upkeep.',
+  },
+  {
+    name: 'Facilities and equipment',
+    description: 'Soap dispensers, taps, flushes, mirrors, hooks, and jet sprays.',
+  },
+  {
+    name: 'Accessibility',
+    description: 'Signage clarity, doorway access, grab bars, and ease of use.',
+  },
+  {
+    name: 'Overall experience',
+    description: 'General comfort, privacy, and satisfaction with campus washrooms.',
+  },
+];
+
+export interface VisitorFeedback {
+  id?: number;
+  feedback_id: string;
+  rating: number;
+  category: FeedbackCategory;
+  washroom_id: number | null;
+  washroom_code?: string | null;
+  washroom_name?: string | null;
+  building: string;
+  floor: string;
+  comments: string;
+  created_at: string;
+}
+
+export interface FeedbackAnalytics {
+  total_count: number;
+  average_rating: number;
+  rating_distribution: Record<number, number>;
+  category_breakdown: Array<{
+    category: FeedbackCategory;
+    count: number;
+    average_rating: number;
+  }>;
+}

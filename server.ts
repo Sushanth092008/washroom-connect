@@ -18,9 +18,12 @@ import { createServer as createViteServer } from 'vite';
 
 dotenv.config();
 
-const PORT = 3000;
-const INSTANCE_DIR = path.resolve(process.cwd(), 'instance');
-const DB_PATH = path.join(INSTANCE_DIR, 'washroom_preview.db');
+const PORT = Number(process.env.PORT) || 3000;
+const DEFAULT_DB_PATH = path.join(path.resolve(process.cwd(), 'instance'), 'washroom_preview.db');
+const DB_PATH = process.env.SQLITE_DB_PATH?.trim()
+  ? path.resolve(process.env.SQLITE_DB_PATH.trim())
+  : DEFAULT_DB_PATH;
+const INSTANCE_DIR = path.dirname(DB_PATH);
 
 if (!fs.existsSync(INSTANCE_DIR)) {
   fs.mkdirSync(INSTANCE_DIR, { recursive: true });
@@ -60,6 +63,27 @@ const ALLOWED_OPERATIONAL_STATUSES = [
   'Temporarily Closed',
   'Inactive',
 ] as const;
+
+const ALLOWED_FEEDBACK_CATEGORIES = [
+  'Cleanliness',
+  'Facilities and equipment',
+  'Accessibility',
+  'Overall experience',
+] as const;
+
+const FORBIDDEN_FEEDBACK_PII_FIELDS = [
+  'name',
+  'visitor_name',
+  'reporter_name',
+  'email',
+  'phone',
+  'mobile',
+  'contact',
+] as const;
+
+// In-memory ephemeral spam prevention state (never persisted to SQLite; no raw IPs stored)
+const FEEDBACK_RATE_SALT = crypto.randomBytes(16).toString('hex');
+const feedbackRateBuckets = new Map<string, { timestamps: number[]; lastDigest?: string; lastDigestAt?: number }>();
 
 // ---------------------------------------------------------------------------
 // Password Hashing Helpers (scrypt + random salt)
@@ -144,6 +168,29 @@ function initializeDatabase(): void {
     CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status);
     CREATE INDEX IF NOT EXISTS idx_complaints_category ON complaints(category);
     CREATE INDEX IF NOT EXISTS idx_history_complaint_id ON complaint_history(complaint_id);
+
+    CREATE TABLE IF NOT EXISTS feedback (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      feedback_id TEXT NOT NULL UNIQUE,
+      rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+      category TEXT NOT NULL CHECK (category IN (
+        'Cleanliness',
+        'Facilities and equipment',
+        'Accessibility',
+        'Overall experience'
+      )),
+      washroom_id INTEGER,
+      building TEXT NOT NULL DEFAULT '',
+      floor TEXT NOT NULL DEFAULT '',
+      comments TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (washroom_id) REFERENCES washrooms(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_feedback_category ON feedback(category);
+    CREATE INDEX IF NOT EXISTS idx_feedback_rating ON feedback(rating);
+    CREATE INDEX IF NOT EXISTS idx_feedback_washroom ON feedback(washroom_id);
   `);
 }
 
@@ -862,6 +909,28 @@ function generateUniqueComplaintId(): string {
   return `WC-${year}-${Date.now().toString().slice(-6)}`;
 }
 
+function generateCandidateFeedbackId(): string {
+  const year = new Date().getFullYear();
+  const suffix = crypto.randomInt(1000, 9999);
+  const tag = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `FB-${year}-${suffix}${tag}`;
+}
+
+function getClientRateKey(req: Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  const rawIp =
+    typeof forwarded === 'string' && forwarded.trim()
+      ? forwarded.split(',')[0].trim()
+      : req.socket.remoteAddress || 'unknown';
+  return crypto.createHmac('sha256', FEEDBACK_RATE_SALT).update(rawIp).digest('hex');
+}
+
+function escapeCsvCell(value: unknown): string {
+  const str = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 function computeStats() {
   const washroomTotals = db
     .prepare(
@@ -959,8 +1028,18 @@ function computeStats() {
 const app = express();
 
 // Prevent browsers and proxies from caching dynamic API responses
-app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   res.setHeader('Cache-Control', 'no-store');
+  const allowedOrigin = process.env.CORS_ORIGIN?.trim();
+  if (allowedOrigin && req.headers.origin === allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+  }
   next();
 });
 
@@ -1782,6 +1861,340 @@ app.patch('/api/admin/washrooms/:id/status', requireAdmin, (req, res) => {
   } catch (err) {
     handleRouteError(err, res, 'Unable to change washroom status.');
   }
+});
+
+// ---------------------------------------------------------------------------
+// Anonymous Visitor Feedback Routes (Separate from Complaints, Zero PII)
+// ---------------------------------------------------------------------------
+app.post('/api/feedback', (req, res) => {
+  try {
+    const data = assertJsonObject(req.body);
+
+    // Honeypot check
+    const hpValue = typeof data.website === 'string' ? data.website.trim() : '';
+    if (hpValue.length > 0) {
+      res.status(400).json({ error: 'Invalid feedback submission.' });
+      return;
+    }
+
+    // Reject any unexpected personal identifying fields
+    for (const piiKey of FORBIDDEN_FEEDBACK_PII_FIELDS) {
+      if (data[piiKey] !== undefined && String(data[piiKey]).trim() !== '') {
+        res.status(400).json({
+          error: 'Visitor feedback is anonymous and does not accept personal contact details.',
+        });
+        return;
+      }
+    }
+
+    const rawRating = Number(data.rating);
+    if (!Number.isInteger(rawRating) || rawRating < 1 || rawRating > 5) {
+      res.status(400).json({ error: 'Rating must be a whole number between 1 and 5.' });
+      return;
+    }
+
+    const category = requireString(data, 'category', {
+      label: 'Feedback category',
+      minLen: 1,
+      maxLen: 80,
+    });
+    if (!ALLOWED_FEEDBACK_CATEGORIES.includes(category as (typeof ALLOWED_FEEDBACK_CATEGORIES)[number])) {
+      res.status(400).json({ error: 'Invalid feedback category.' });
+      return;
+    }
+
+    let washroomId: number | null = null;
+    let building = typeof data.building === 'string' ? data.building.trim() : '';
+    let floor = typeof data.floor === 'string' ? data.floor.trim() : '';
+
+    if (building.length > 120 || floor.length > 80) {
+      res.status(400).json({ error: 'Location fields exceed allowed length.' });
+      return;
+    }
+
+    let washroomName: string | null = null;
+    if (data.washroom_id !== undefined && data.washroom_id !== null && data.washroom_id !== '') {
+      const parsedId = Number(data.washroom_id);
+      if (!Number.isInteger(parsedId) || parsedId <= 0) {
+        res.status(400).json({ error: 'Invalid washroom selection.' });
+        return;
+      }
+      const wr = db
+        .prepare('SELECT id, washroom_name, building, floor FROM washrooms WHERE id = ? AND is_active = 1')
+        .get(parsedId) as { id: number; washroom_name: string; building: string; floor: string } | undefined;
+      if (!wr) {
+        res.status(404).json({ error: 'Selected washroom was not found.' });
+        return;
+      }
+      washroomId = wr.id;
+      washroomName = wr.washroom_name;
+      if (!building) building = wr.building;
+      if (!floor) floor = wr.floor;
+    }
+
+    const comments = typeof data.comments === 'string' ? data.comments.trim() : '';
+    if (comments.length > 500) {
+      res.status(400).json({ error: 'Comments must be 500 characters or fewer.' });
+      return;
+    }
+
+    // In-memory spam & duplicate protection
+    const nowMs = Date.now();
+    const clientKey = getClientRateKey(req);
+    const bucket = feedbackRateBuckets.get(clientKey) ?? { timestamps: [] };
+    bucket.timestamps = bucket.timestamps.filter((ts) => nowMs - ts < 10 * 60_000);
+
+    const lastTs = bucket.timestamps[bucket.timestamps.length - 1];
+    if (lastTs && nowMs - lastTs < 10_000) {
+      res.status(429).json({
+        error: 'Please wait a few seconds before submitting another feedback entry.',
+      });
+      return;
+    }
+
+    if (bucket.timestamps.length >= 6) {
+      res.status(429).json({
+        error: 'Feedback rate limit reached. Please try again in a few minutes.',
+      });
+      return;
+    }
+
+    const digest = crypto
+      .createHash('sha256')
+      .update(`${rawRating}|${category}|${washroomId ?? ''}|${building}|${floor}|${comments}`)
+      .digest('hex');
+
+    if (bucket.lastDigest === digest && bucket.lastDigestAt && nowMs - bucket.lastDigestAt < 120_000) {
+      res.status(429).json({
+        error: 'This identical feedback was already recorded recently.',
+      });
+      return;
+    }
+
+    const createdAt = new Date().toISOString();
+    const insertStmt = db.prepare(`
+      INSERT INTO feedback (
+        feedback_id, rating, category, washroom_id, building, floor, comments, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    let feedbackId = '';
+    let inserted = false;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const candidate = generateCandidateFeedbackId();
+      try {
+        insertStmt.run(
+          candidate,
+          rawRating,
+          category,
+          washroomId,
+          building,
+          floor,
+          comments,
+          createdAt
+        );
+        feedbackId = candidate;
+        inserted = true;
+        break;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.includes('UNIQUE constraint failed') && msg.includes('feedback_id')) {
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (!inserted) {
+      res.status(500).json({ error: 'Unable to generate unique feedback reference ID.' });
+      return;
+    }
+
+    bucket.timestamps.push(nowMs);
+    bucket.lastDigest = digest;
+    bucket.lastDigestAt = nowMs;
+    feedbackRateBuckets.set(clientKey, bucket);
+
+    res.status(201).json({
+      message: 'Thank you! Your anonymous feedback has been recorded.',
+      feedback: {
+        feedback_id: feedbackId,
+        rating: rawRating,
+        category,
+        washroom_id: washroomId,
+        washroom_name: washroomName,
+        building,
+        floor,
+        comments,
+        created_at: createdAt,
+      },
+    });
+  } catch (err) {
+    handleRouteError(err, res, 'Unable to record visitor feedback.');
+  }
+});
+
+function buildFeedbackQuery(query: Request['query']) {
+  const rating = typeof query.rating === 'string' ? query.rating.trim() : '';
+  const category = typeof query.category === 'string' ? query.category.trim() : '';
+  const building = typeof query.building === 'string' ? query.building.trim() : '';
+  const search = typeof query.search === 'string' ? query.search.trim() : '';
+
+  const whereClauses: string[] = [];
+  const params: unknown[] = [];
+
+  if (rating && /^[1-5]$/.test(rating)) {
+    whereClauses.push('f.rating = ?');
+    params.push(Number(rating));
+  }
+  if (category) {
+    whereClauses.push('f.category = ?');
+    params.push(category);
+  }
+  if (building) {
+    whereClauses.push('f.building = ?');
+    params.push(building);
+  }
+  if (search) {
+    whereClauses.push('(f.feedback_id LIKE ? OR f.comments LIKE ? OR f.building LIKE ?)');
+    const like = `%${search}%`;
+    params.push(like, like, like);
+  }
+
+  const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(' AND ')}` : '';
+  return { whereSql, params };
+}
+
+app.get('/api/admin/feedback', requireAdmin, (req, res) => {
+  try {
+    const { whereSql, params } = buildFeedbackQuery(req.query);
+
+    const rows = db
+      .prepare(
+        `SELECT
+          f.id, f.feedback_id, f.rating, f.category, f.washroom_id,
+          w.washroom_code, w.washroom_name,
+          f.building, f.floor, f.comments, f.created_at
+         FROM feedback f
+         LEFT JOIN washrooms w ON w.id = f.washroom_id
+         ${whereSql}
+         ORDER BY f.created_at DESC`
+      )
+      .all(...params) as Array<Record<string, unknown>>;
+
+    const overall = db
+      .prepare(
+        `SELECT
+          COUNT(*) as total_count,
+          COALESCE(ROUND(AVG(rating), 2), 0) as average_rating
+         FROM feedback`
+      )
+      .get() as { total_count: number; average_rating: number };
+
+    const distRows = db
+      .prepare('SELECT rating, COUNT(*) as count FROM feedback GROUP BY rating')
+      .all() as Array<{ rating: number; count: number }>;
+
+    const ratingDistribution: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    for (const r of distRows) {
+      if (r.rating >= 1 && r.rating <= 5) {
+        ratingDistribution[r.rating] = r.count;
+      }
+    }
+
+    const categoryRows = db
+      .prepare(
+        `SELECT
+          category,
+          COUNT(*) as count,
+          COALESCE(ROUND(AVG(rating), 2), 0) as average_rating
+         FROM feedback
+         GROUP BY category`
+      )
+      .all() as Array<{ category: string; count: number; average_rating: number }>;
+
+    const categoryMap = new Map(categoryRows.map((c) => [c.category, c]));
+    const categoryBreakdown = ALLOWED_FEEDBACK_CATEGORIES.map((cat) => ({
+      category: cat,
+      count: categoryMap.get(cat)?.count ?? 0,
+      average_rating: categoryMap.get(cat)?.average_rating ?? 0,
+    }));
+
+    res.json({
+      feedback: rows,
+      total: rows.length,
+      analytics: {
+        total_count: overall.total_count,
+        average_rating: overall.average_rating,
+        rating_distribution: ratingDistribution,
+        category_breakdown: categoryBreakdown,
+      },
+    });
+  } catch {
+    res.status(500).json({ error: 'Unable to load visitor feedback.' });
+  }
+});
+
+app.get('/api/admin/feedback/export', requireAdmin, (req, res) => {
+  try {
+    const { whereSql, params } = buildFeedbackQuery(req.query);
+    const rows = db
+      .prepare(
+        `SELECT
+          f.feedback_id, f.rating, f.category,
+          w.washroom_code, w.washroom_name,
+          f.building, f.floor, f.comments, f.created_at
+         FROM feedback f
+         LEFT JOIN washrooms w ON w.id = f.washroom_id
+         ${whereSql}
+         ORDER BY f.created_at DESC`
+      )
+      .all(...params) as Array<Record<string, unknown>>;
+
+    const headers = [
+      'Feedback ID',
+      'Rating',
+      'Category',
+      'Building',
+      'Floor',
+      'Washroom Code',
+      'Washroom Name',
+      'Comments',
+      'Submitted At',
+    ];
+
+    const lines = [
+      headers.map(escapeCsvCell).join(','),
+      ...rows.map((row) =>
+        [
+          row.feedback_id,
+          row.rating,
+          row.category,
+          row.building,
+          row.floor,
+          row.washroom_code ?? '',
+          row.washroom_name ?? '',
+          row.comments,
+          row.created_at,
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      ),
+    ];
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="washroom-feedback-export.csv"');
+    res.send(lines.join('\r\n'));
+  } catch {
+    res.status(500).json({ error: 'Unable to export visitor feedback CSV.' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// API 404 Handler (Prevent SPA fallback from serving HTML for unknown /api routes)
+// ---------------------------------------------------------------------------
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
 });
 
 // ---------------------------------------------------------------------------

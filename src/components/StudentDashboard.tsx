@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronRight, RefreshCw } from 'lucide-react';
+import { ArrowRight, ChevronRight, RefreshCw, ShieldAlert } from 'lucide-react';
 import type { DashboardStats } from '../types/washroom';
 import { formatShortDate, PriorityText, StatusText } from './BrandMark';
 import { Banner, Button, Skeleton } from './ui';
@@ -88,6 +88,16 @@ export function StudentDashboard({
 
   if (!stats) return null;
 
+  const operationalPct =
+    stats.total_washrooms > 0
+      ? Math.round((stats.operational_washrooms / stats.total_washrooms) * 100)
+      : null;
+
+  const resolutionPct =
+    stats.total_complaints > 0
+      ? Math.round((stats.resolved_complaints / stats.total_complaints) * 100)
+      : null;
+
   return (
     <div className="space-y-6">
       {/* Page Heading & Primary Actions */}
@@ -101,6 +111,16 @@ export function StudentDashboard({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={onRefresh}
+            disabled={loading}
+            aria-label="Refresh dashboard statistics"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span className="hidden sm:inline">Refresh</span>
+          </Button>
           <Button variant="secondary" size="md" onClick={() => onGoLocator()}>
             Washroom Locator
           </Button>
@@ -110,12 +130,39 @@ export function StudentDashboard({
         </div>
       </div>
 
+      {/* Active Critical / Safety Alert (Excludes Resolved & Rejected) */}
+      {stats.critical_safety_complaints > 0 && (
+        <div
+          role="status"
+          className="rounded-lg border border-[#B91C1C]/25 bg-[#FEF3F3] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ShieldAlert className="w-4 h-4 text-[#B91C1C] mt-0.5 shrink-0" aria-hidden="true" />
+            <div className="text-[13.5px] text-[#8E1919]">
+              <span className="font-semibold">
+                {stats.critical_safety_complaints} active safety or critical{' '}
+                {stats.critical_safety_complaints === 1 ? 'report' : 'reports'}
+              </span>{' '}
+              currently open across campus (door locks, slippery floors, or critical priority).
+            </div>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => onGoLocator()}
+            className="self-start sm:self-auto shrink-0"
+          >
+            Check Washroom Status
+          </Button>
+        </div>
+      )}
+
       {/* Unified Statistics Strip */}
       <section aria-label="Campus summary statistics" className="wc-card overflow-hidden">
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-px bg-[#DFDCD5]">
-          <div className="bg-[#FFFFFF] px-6 py-5">
+          <div className="bg-[#FFFFFF] px-4 sm:px-6 py-4 sm:py-5">
             <p className="text-[12.5px] font-medium text-[#666E7A]">Washrooms Listed</p>
-            <p className="mt-2 font-mono text-[26px] font-semibold tracking-tight text-[#1C2026] tabular-nums">
+            <p className="mt-2 font-mono text-[24px] sm:text-[26px] font-semibold tracking-tight text-[#1C2026] tabular-nums">
               {stats.total_washrooms}
             </p>
             <p className="mt-1 text-[12px] text-[#157347] font-medium tabular-nums">
@@ -123,25 +170,25 @@ export function StudentDashboard({
             </p>
           </div>
 
-          <div className="bg-[#FFFFFF] px-6 py-5">
+          <div className="bg-[#FFFFFF] px-4 sm:px-6 py-4 sm:py-5">
             <p className="text-[12.5px] font-medium text-[#666E7A]">Campus Buildings</p>
-            <p className="mt-2 font-mono text-[26px] font-semibold tracking-tight text-[#1C2026] tabular-nums">
+            <p className="mt-2 font-mono text-[24px] sm:text-[26px] font-semibold tracking-tight text-[#1C2026] tabular-nums">
               {stats.total_buildings}
             </p>
             <p className="mt-1 text-[12px] text-[#666E7A]">Campus blocks</p>
           </div>
 
-          <div className="bg-[#FFFFFF] px-6 py-5">
+          <div className="bg-[#FFFFFF] px-4 sm:px-6 py-4 sm:py-5">
             <p className="text-[12.5px] font-medium text-[#666E7A]">Total Reports</p>
-            <p className="mt-2 font-mono text-[26px] font-semibold tracking-tight text-[#1C2026] tabular-nums">
+            <p className="mt-2 font-mono text-[24px] sm:text-[26px] font-semibold tracking-tight text-[#1C2026] tabular-nums">
               {stats.total_complaints}
             </p>
             <p className="mt-1 text-[12px] text-[#666E7A]">10 issue categories</p>
           </div>
 
-          <div className="bg-[#FFFFFF] px-6 py-5">
+          <div className="bg-[#FFFFFF] px-4 sm:px-6 py-4 sm:py-5">
             <p className="text-[12.5px] font-medium text-[#666E7A]">Open Reports</p>
-            <p className="mt-2 font-mono text-[26px] font-semibold tracking-tight text-[#F47721] tabular-nums">
+            <p className="mt-2 font-mono text-[24px] sm:text-[26px] font-semibold tracking-tight text-[#F47721] tabular-nums">
               {stats.pending_complaints}
             </p>
             <p className="mt-1 text-[12px] text-[#666E7A] tabular-nums">
@@ -149,12 +196,55 @@ export function StudentDashboard({
             </p>
           </div>
 
-          <div className="bg-[#FFFFFF] px-6 py-5 col-span-2 sm:col-span-2 lg:col-span-1">
+          <div className="bg-[#FFFFFF] px-4 sm:px-6 py-4 sm:py-5 col-span-2 sm:col-span-2 lg:col-span-1">
             <p className="text-[12.5px] font-medium text-[#666E7A]">Resolved</p>
-            <p className="mt-2 font-mono text-[26px] font-semibold tracking-tight text-[#157347] tabular-nums">
+            <p className="mt-2 font-mono text-[24px] sm:text-[26px] font-semibold tracking-tight text-[#157347] tabular-nums">
               {stats.resolved_complaints}
             </p>
             <p className="mt-1 text-[12px] text-[#666E7A]">Completed</p>
+          </div>
+        </div>
+      </section>
+
+      {/* Operational Health & Resolution Progress */}
+      <section aria-label="Facility health metrics" className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="wc-card p-5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[13px] font-semibold text-[#1C2026]">Operational Availability</p>
+              <p className="text-[12px] text-[#666E7A]">
+                Fully &ldquo;Operational&rdquo; washrooms out of {stats.total_washrooms} active
+              </p>
+            </div>
+            <span className="font-mono text-[18px] font-bold text-[#157347] tabular-nums">
+              {operationalPct !== null ? `${operationalPct}%` : '—'}
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-[#F4F2EE] overflow-hidden">
+            <div
+              className="h-full bg-[#157347] rounded-full transition-all duration-300"
+              style={{ width: `${operationalPct ?? 0}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="wc-card p-5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[13px] font-semibold text-[#1C2026]">Complaint Resolution Rate</p>
+              <p className="text-[12px] text-[#666E7A]">
+                {stats.resolved_complaints} resolved of {stats.total_complaints} submitted reports
+              </p>
+            </div>
+            <span className="font-mono text-[18px] font-bold text-[#F47721] tabular-nums">
+              {resolutionPct !== null ? `${resolutionPct}%` : '—'}
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-[#F4F2EE] overflow-hidden">
+            <div
+              className="h-full bg-[#F47721] rounded-full transition-all duration-300"
+              style={{ width: `${resolutionPct ?? 0}%` }}
+            />
           </div>
         </div>
       </section>

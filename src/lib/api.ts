@@ -3,13 +3,25 @@ import type {
   Complaint,
   ComplaintStatus,
   DashboardStats,
+  FeedbackAnalytics,
+  FeedbackCategory,
   OperationalStatus,
   PriorityLevel,
+  VisitorFeedback,
   Washroom,
 } from '../types/washroom';
 
 // Auth token is kept strictly in JS memory (never localStorage or sessionStorage).
 let authToken: string | null = null;
+
+const RAW_API_BASE = (import.meta.env?.VITE_API_BASE_URL as string | undefined)?.trim() ?? '';
+export const API_BASE_URL = RAW_API_BASE.replace(/\/+$/, '');
+const DEFAULT_REQUEST_TIMEOUT_MS = 12_000;
+
+export function buildApiUrl(path: string): string {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return API_BASE_URL ? `${API_BASE_URL}${normalizedPath}` : normalizedPath;
+}
 
 export function setAuthToken(token: string | null): void {
   authToken = token;
@@ -21,19 +33,33 @@ export function getAuthToken(): string | null {
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  isNetworkError: boolean;
+  isTimeout: boolean;
+
+  constructor(
+    message: string,
+    status: number,
+    options?: { isNetworkError?: boolean; isTimeout?: boolean }
+  ) {
     super(message);
     this.status = status;
+    this.isNetworkError = Boolean(options?.isNetworkError);
+    this.isTimeout = Boolean(options?.isTimeout);
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  options: RequestInit & { timeoutMs?: number } = {}
+): Promise<T> {
+  const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal: externalSignal, ...fetchOptions } = options;
+
   const headers: Record<string, string> = {
     'X-Requested-With': 'WashroomConnect',
-    ...(options.headers as Record<string, string> | undefined),
+    ...(fetchOptions.headers as Record<string, string> | undefined),
   };
 
-  if (options.body && !headers['Content-Type']) {
+  if (fetchOptions.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
 
@@ -41,10 +67,63 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers['Authorization'] = `Bearer ${authToken}`;
   }
 
-  const response = await fetch(path, {
-    ...options,
-    headers,
-  });
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(buildApiUrl(path), {
+      ...fetchOptions,
+      headers,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    window.clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+
+    if (timedOut) {
+      throw new ApiError(
+        'The server took too long to respond. Please check your connection and try again.',
+        0,
+        { isNetworkError: true, isTimeout: true }
+      );
+    }
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiError(
+      'Unable to reach the Washroom Connect server. Please ensure the backend is running and try again.',
+      0,
+      { isNetworkError: true }
+    );
+  }
+
+  window.clearTimeout(timer);
+  if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    if (!response.ok) {
+      throw new ApiError(`Server returned an unexpected error (${response.status}).`, response.status);
+    }
+    throw new ApiError(
+      'Received an unexpected non-JSON response from the server. Check API proxy or backend status.',
+      response.status
+    );
+  }
 
   const data = await response.json().catch(() => ({}));
 
@@ -208,4 +287,67 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ is_active: isActive ? 1 : 0 }),
     }),
+
+  // Anonymous Visitor Feedback
+  submitFeedback: (payload: {
+    rating: number;
+    category: FeedbackCategory;
+    washroom_id?: number | null;
+    building?: string;
+    floor?: string;
+    comments?: string;
+    website?: string;
+  }) =>
+    request<{ message: string; feedback: VisitorFeedback }>('/api/feedback', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getAdminFeedback: (params?: {
+    rating?: string;
+    category?: string;
+    building?: string;
+    search?: string;
+  }) => {
+    const query = new URLSearchParams();
+    if (params?.rating) query.set('rating', params.rating);
+    if (params?.category) query.set('category', params.category);
+    if (params?.building) query.set('building', params.building);
+    if (params?.search) query.set('search', params.search);
+    const qs = query.toString();
+    return request<{
+      feedback: VisitorFeedback[];
+      total: number;
+      analytics: FeedbackAnalytics;
+    }>(`/api/admin/feedback${qs ? `?${qs}` : ''}`);
+  },
+
+  exportAdminFeedbackCsv: async (params?: {
+    rating?: string;
+    category?: string;
+    building?: string;
+    search?: string;
+  }): Promise<Blob> => {
+    const query = new URLSearchParams();
+    if (params?.rating) query.set('rating', params.rating);
+    if (params?.category) query.set('category', params.category);
+    if (params?.building) query.set('building', params.building);
+    if (params?.search) query.set('search', params.search);
+    const qs = query.toString();
+
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'WashroomConnect',
+    };
+    if (authToken) {
+      headers['Authorization'] = `Bearer ${authToken}`;
+    }
+
+    const res = await fetch(buildApiUrl(`/api/admin/feedback/export${qs ? `?${qs}` : ''}`), {
+      headers,
+    });
+    if (!res.ok) {
+      throw new ApiError(`Export failed (${res.status})`, res.status);
+    }
+    return res.blob();
+  },
 };

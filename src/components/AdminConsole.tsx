@@ -1,25 +1,31 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  Download,
   Eye,
   EyeOff,
   LogOut,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
+  Star,
   X,
 } from 'lucide-react';
 import { api, setAuthToken } from '../lib/api';
 import {
   COMPLAINT_STATUSES,
   FACILITY_OPTIONS,
+  FEEDBACK_CATEGORIES,
   PRIORITY_LEVELS,
   TEN_OBSERVATIONS,
   type AdminUser,
   type Complaint,
   type ComplaintStatus,
   type DashboardStats,
+  type FeedbackAnalytics,
   type OperationalStatus,
   type PriorityLevel,
+  type VisitorFeedback,
   type Washroom,
 } from '../types/washroom';
 import {
@@ -64,7 +70,7 @@ export function AdminConsole({
   const [setupPassword, setSetupPassword] = useState('');
 
   // Module H & I tabs
-  const [activeTab, setActiveTab] = useState<'complaints' | 'washrooms'>('complaints');
+  const [activeTab, setActiveTab] = useState<'complaints' | 'washrooms' | 'feedback'>('complaints');
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [washrooms, setWashrooms] = useState<Washroom[]>([]);
@@ -72,8 +78,20 @@ export function AdminConsole({
   const [floors, setFloors] = useState<string[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
 
+  // Visitor Feedback Management state
+  const [feedbackList, setFeedbackList] = useState<VisitorFeedback[]>([]);
+  const [feedbackAnalytics, setFeedbackAnalytics] = useState<FeedbackAnalytics | null>(null);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [fbSearch, setFbSearch] = useState('');
+  const [debouncedFbSearch, setDebouncedFbSearch] = useState('');
+  const [fbRating, setFbRating] = useState('');
+  const [fbCategory, setFbCategory] = useState('');
+  const [fbBuilding, setFbBuilding] = useState('');
+  const [exportingCsv, setExportingCsv] = useState(false);
+
   // Complaint filters
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
   const [filterBuilding, setFilterBuilding] = useState('');
   const [filterFloor, setFilterFloor] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
@@ -108,6 +126,17 @@ export function AdminConsole({
   const [savingWashroom, setSavingWashroom] = useState(false);
 
   useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearchTerm(searchTerm), 250);
+    return () => window.clearTimeout(t);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedFbSearch(fbSearch), 250);
+    return () => window.clearTimeout(t);
+  }, [fbSearch]);
+
+  useEffect(() => {
+    setAuthError(null);
     api
       .getBootstrapStatus()
       .then((res) => {
@@ -116,7 +145,13 @@ export function AdminConsole({
         setLoginEmail(res.defaultEmail);
         setSetupEmail(res.defaultEmail);
       })
-      .catch(() => {})
+      .catch((err) => {
+        setAuthError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to reach the authentication service. Please check the backend server.'
+        );
+      })
       .finally(() => setAuthLoading(false));
   }, [adminUser]);
 
@@ -128,7 +163,7 @@ export function AdminConsole({
       const [statsRes, complaintsRes, washroomsRes] = await Promise.all([
         api.getAdminStats(),
         api.getAdminComplaints({
-          search: searchTerm || undefined,
+          search: debouncedSearchTerm || undefined,
           building: filterBuilding || undefined,
           floor: filterFloor || undefined,
           category: filterCategory || undefined,
@@ -151,10 +186,86 @@ export function AdminConsole({
 
   useEffect(() => {
     if (adminUser) {
-      loadAdminWorkspace();
+      void loadAdminWorkspace();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminUser, searchTerm, filterBuilding, filterFloor, filterCategory, filterStatus, filterPriority]);
+  }, [adminUser]);
+
+  useEffect(() => {
+    if (!adminUser) return;
+    let active = true;
+    api
+      .getAdminComplaints({
+        search: debouncedSearchTerm || undefined,
+        building: filterBuilding || undefined,
+        floor: filterFloor || undefined,
+        category: filterCategory || undefined,
+        status: filterStatus || undefined,
+        priority: filterPriority || undefined,
+      })
+      .then((res) => {
+        if (active) setComplaints(res.complaints);
+      })
+      .catch((err) => {
+        if (active) {
+          setActionError(err instanceof Error ? err.message : 'Unable to filter complaints.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [adminUser, debouncedSearchTerm, filterBuilding, filterFloor, filterCategory, filterStatus, filterPriority]);
+
+  const loadAdminFeedback = async () => {
+    if (!adminUser) return;
+    setFeedbackLoading(true);
+    try {
+      const res = await api.getAdminFeedback({
+        search: debouncedFbSearch || undefined,
+        rating: fbRating || undefined,
+        category: fbCategory || undefined,
+        building: fbBuilding || undefined,
+      });
+      setFeedbackList(res.feedback);
+      setFeedbackAnalytics(res.analytics);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to load visitor feedback.');
+    } finally {
+      setFeedbackLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (adminUser && activeTab === 'feedback') {
+      void loadAdminFeedback();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminUser, activeTab, debouncedFbSearch, fbRating, fbCategory, fbBuilding]);
+
+  const handleExportFeedbackCsv = async () => {
+    setExportingCsv(true);
+    setActionError(null);
+    try {
+      const blob = await api.exportAdminFeedbackCsv({
+        search: fbSearch || undefined,
+        rating: fbRating || undefined,
+        category: fbCategory || undefined,
+        building: fbBuilding || undefined,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'washroom-feedback-export.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to export feedback CSV.');
+    } finally {
+      setExportingCsv(false);
+    }
+  };
 
   const handleSetupAdmin = async (e: FormEvent) => {
     e.preventDefault();
@@ -573,8 +684,38 @@ export function AdminConsole({
             >
               Washrooms
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'feedback'}
+              onClick={() => setActiveTab('feedback')}
+              className={`px-3.5 py-1.5 text-[13px] font-medium rounded-md transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F47721] ${
+                activeTab === 'feedback'
+                  ? 'bg-[#FFFFFF] text-[#1C2026]'
+                  : 'text-[#666E7A] hover:text-[#1C2026]'
+              }`}
+            >
+              Visitor Feedback
+            </button>
           </div>
 
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              void loadAdminWorkspace();
+              if (activeTab === 'feedback') void loadAdminFeedback();
+            }}
+            disabled={dataLoading || feedbackLoading}
+            className="h-9"
+            aria-label="Refresh admin data"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${dataLoading || feedbackLoading ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span className="hidden sm:inline">Refresh</span>
+          </Button>
           <Button variant="secondary" size="sm" onClick={handleLogout} className="h-9">
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             Sign Out
@@ -645,6 +786,60 @@ export function AdminConsole({
       {/* TAB 1: COMPLAINTS MANAGEMENT (Module H) */}
       {activeTab === 'complaints' && (
         <div className="space-y-4 wc-view-enter">
+          {/* Quick-Filter Pills */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick complaint filters">
+              {(
+                [
+                  { label: 'All Reports', status: '', priority: '' },
+                  { label: 'Submitted', status: 'Submitted', priority: '' },
+                  { label: 'Under Review', status: 'Under Review', priority: '' },
+                  { label: 'In Progress', status: 'In Progress', priority: '' },
+                  { label: 'Critical Priority', status: '', priority: 'Critical' },
+                  { label: 'Resolved', status: 'Resolved', priority: '' },
+                ] as const
+              ).map((pill) => {
+                const active = filterStatus === pill.status && filterPriority === pill.priority;
+                return (
+                  <button
+                    key={pill.label}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setFilterStatus(pill.status);
+                      setFilterPriority(pill.priority);
+                    }}
+                    className={`px-3 py-1 rounded-full text-[12px] font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F47721] ${
+                      active
+                        ? 'bg-[#F47721] text-white border-[#DC6412]'
+                        : 'bg-[#FFFFFF] text-[#4B5260] border-[#E5E2DC] hover:border-[#F47721]/50 hover:text-[#1C2026]'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {(searchTerm || filterBuilding || filterFloor || filterCategory || filterStatus || filterPriority) && (
+              <Button
+                variant="tertiary"
+                size="sm"
+                onClick={() => {
+                  setSearchTerm('');
+                  setFilterBuilding('');
+                  setFilterFloor('');
+                  setFilterCategory('');
+                  setFilterStatus('');
+                  setFilterPriority('');
+                }}
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                Reset Filters
+              </Button>
+            )}
+          </div>
+
           {/* Filters */}
           <div className="wc-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             <div className="relative lg:col-span-2">
@@ -1083,6 +1278,329 @@ export function AdminConsole({
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: ANONYMOUS VISITOR FEEDBACK MANAGEMENT */}
+      {activeTab === 'feedback' && (
+        <div className="space-y-6 wc-view-enter">
+          {/* Analytics Summary */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-4 wc-card p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[12.5px] font-medium text-[#666E7A]">Average Rating</p>
+                  <div className="mt-1.5 flex items-baseline gap-2">
+                    <span className="font-mono text-[28px] font-bold tracking-tight text-[#1C2026] tabular-nums">
+                      {feedbackAnalytics && feedbackAnalytics.total_count > 0
+                        ? feedbackAnalytics.average_rating.toFixed(2)
+                        : '—'}
+                    </span>
+                    <span className="text-[13px] text-[#666E7A]">/ 5.00</span>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <p className="text-[12.5px] font-medium text-[#666E7A]">Total Responses</p>
+                  <p className="mt-1.5 font-mono text-[22px] font-semibold text-[#F47721] tabular-nums">
+                    {feedbackAnalytics?.total_count ?? 0}
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-2.5 border-t border-[#EFECE6] flex items-center justify-between text-[12.5px]">
+                <span className="text-[#666E7A]">Positive Rating Rate (4–5★)</span>
+                <span className="font-mono font-semibold text-[#157347] tabular-nums">
+                  {feedbackAnalytics && feedbackAnalytics.total_count > 0
+                    ? `${Math.round(
+                        (((feedbackAnalytics.rating_distribution?.[4] ?? 0) +
+                          (feedbackAnalytics.rating_distribution?.[5] ?? 0)) /
+                          feedbackAnalytics.total_count) *
+                          100
+                      )}%`
+                    : '—'}
+                </span>
+              </div>
+
+              <div className="pt-3 border-t border-[#E5E2DC] space-y-2">
+                {[5, 4, 3, 2, 1].map((star) => {
+                  const total = feedbackAnalytics?.total_count ?? 0;
+                  const count = feedbackAnalytics?.rating_distribution?.[star] ?? 0;
+                  const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                  return (
+                    <div key={star} className="flex items-center gap-2.5 text-[12px]">
+                      <span className="w-8 font-mono font-medium text-[#3B4250] inline-flex items-center gap-1 tabular-nums">
+                        {star}
+                        <Star className="w-3 h-3 fill-[#F47721] text-[#F47721]" aria-hidden="true" />
+                      </span>
+                      <div className="flex-1 h-2 rounded-full bg-[#F4F2EE] overflow-hidden">
+                        <div
+                          className="h-full bg-[#F47721] rounded-full transition-all duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="w-10 text-right font-mono text-[#666E7A] tabular-nums">
+                        {count}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="lg:col-span-8 wc-card p-5">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <h2 className="font-display text-[15px] font-bold text-[#1C2026]">
+                  Category Breakdown
+                </h2>
+                <span className="text-[12px] text-[#666E7A]">Anonymous ratings only</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {(feedbackAnalytics?.category_breakdown ??
+                  FEEDBACK_CATEGORIES.map((c) => ({
+                    category: c.name,
+                    count: 0,
+                    average_rating: 0,
+                  }))).map((item) => (
+                  <div
+                    key={item.category}
+                    className="rounded-lg bg-[#FAF9F7] border border-[#E5E2DC] p-4 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-[#1C2026] truncate">
+                        {item.category}
+                      </p>
+                      <p className="mt-0.5 text-[12px] text-[#666E7A] tabular-nums">
+                        {item.count} {item.count === 1 ? 'response' : 'responses'}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="font-mono text-[16px] font-bold text-[#C4550C] tabular-nums">
+                        {item.count > 0 ? item.average_rating.toFixed(1) : '—'}
+                      </p>
+                      <p className="text-[11px] text-[#666E7A]">avg stars</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Filters & Export Bar */}
+          <div className="wc-card p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
+                <div className="relative">
+                  <Search
+                    className="w-4 h-4 text-[#666E7A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={fbSearch}
+                    onChange={(e) => setFbSearch(e.target.value)}
+                    placeholder="Search ID or comments..."
+                    aria-label="Search visitor feedback"
+                    className="wc-input pl-9 pr-3 py-2 text-[13px]"
+                  />
+                </div>
+
+                <select
+                  value={fbRating}
+                  onChange={(e) => setFbRating(e.target.value)}
+                  aria-label="Filter by rating"
+                  className="wc-input px-3 py-2 text-[13px] cursor-pointer"
+                >
+                  <option value="">All Ratings</option>
+                  {[5, 4, 3, 2, 1].map((r) => (
+                    <option key={r} value={String(r)}>
+                      {r} {r === 1 ? 'Star' : 'Stars'}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={fbCategory}
+                  onChange={(e) => setFbCategory(e.target.value)}
+                  aria-label="Filter by feedback category"
+                  className="wc-input px-3 py-2 text-[13px] cursor-pointer"
+                >
+                  <option value="">All Categories</option>
+                  {FEEDBACK_CATEGORIES.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={fbBuilding}
+                  onChange={(e) => setFbBuilding(e.target.value)}
+                  aria-label="Filter by building"
+                  className="wc-input px-3 py-2 text-[13px] cursor-pointer"
+                >
+                  <option value="">All Buildings</option>
+                  {buildings.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {(fbSearch || fbRating || fbCategory || fbBuilding) && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setFbSearch('');
+                      setFbRating('');
+                      setFbCategory('');
+                      setFbBuilding('');
+                    }}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    Reset
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void loadAdminFeedback()}
+                  disabled={feedbackLoading}
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${feedbackLoading ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  Refresh
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={exportingCsv}
+                  onClick={handleExportFeedbackCsv}
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  Export CSV
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {/* Feedback Entries */}
+          <div className="wc-card overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E5E2DC] flex items-center justify-between gap-2">
+              <h2 className="font-display text-[15px] font-bold text-[#1C2026]">
+                Feedback Entries
+              </h2>
+              <span className="text-[12px] text-[#666E7A] tabular-nums">
+                Showing {feedbackList.length}{' '}
+                {feedbackList.length === 1 ? 'entry' : 'entries'}
+              </span>
+            </div>
+
+            {feedbackLoading ? (
+              <div className="p-5 space-y-3">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            ) : feedbackList.length === 0 ? (
+              <div className="p-10 text-center">
+                <p className="font-display text-[15px] font-bold text-[#1C2026]">
+                  No visitor feedback entries found
+                </p>
+                <p className="mt-1 text-[13.5px] text-[#666E7A] max-w-md mx-auto">
+                  {fbSearch || fbRating || fbCategory || fbBuilding
+                    ? 'Try adjusting or clearing your filters to view other feedback entries.'
+                    : 'Anonymous ratings submitted by visitors will appear here.'}
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Desktop Table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#FAF9F7] border-b border-[#E5E2DC] text-[12px] font-semibold text-[#666E7A]">
+                        <th className="py-3 px-4">Reference ID</th>
+                        <th className="py-3 px-4">Rating</th>
+                        <th className="py-3 px-4">Category</th>
+                        <th className="py-3 px-4">Location</th>
+                        <th className="py-3 px-4">Comments</th>
+                        <th className="py-3 px-4">Submitted</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E2DC] text-[13px]">
+                      {feedbackList.map((fb) => (
+                        <tr key={fb.feedback_id} className="hover:bg-[#FAF9F7] transition-colors">
+                          <td className="py-3 px-4 font-mono font-semibold text-[#C4550C] whitespace-nowrap">
+                            {fb.feedback_id}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-[#1C2026]">
+                              <Star className="w-3.5 h-3.5 fill-[#F47721] text-[#F47721]" aria-hidden="true" />
+                              {fb.rating}/5
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-medium text-[#1C2026] whitespace-nowrap">
+                            {fb.category}
+                          </td>
+                          <td className="py-3 px-4 text-[#4B5260]">
+                            {fb.washroom_name || fb.building ? (
+                              <span>
+                                {[fb.washroom_name, fb.building, fb.floor]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </span>
+                            ) : (
+                              <span className="text-[#78808C]">General Campus</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-[#3B4250] max-w-xs">
+                            {fb.comments ? fb.comments : <span className="text-[#8C939F]">—</span>}
+                          </td>
+                          <td className="py-3 px-4 font-mono text-[12px] text-[#666E7A] whitespace-nowrap tabular-nums">
+                            {formatLocalDateTime(fb.created_at)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Cards */}
+                <div className="md:hidden divide-y divide-[#E5E2DC]">
+                  {feedbackList.map((fb) => (
+                    <div key={fb.feedback_id} className="p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[13px] font-semibold text-[#C4550C]">
+                          {fb.feedback_id}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-mono text-[13px] font-semibold text-[#1C2026]">
+                          <Star className="w-3.5 h-3.5 fill-[#F47721] text-[#F47721]" aria-hidden="true" />
+                          {fb.rating}/5
+                        </span>
+                      </div>
+                      <p className="text-[13.5px] font-semibold text-[#1C2026]">{fb.category}</p>
+                      <p className="text-[12.5px] text-[#666E7A]">
+                        {fb.washroom_name || fb.building
+                          ? [fb.washroom_name, fb.building, fb.floor].filter(Boolean).join(' · ')
+                          : 'General Campus'}
+                      </p>
+                      {fb.comments && (
+                        <p className="text-[13px] text-[#3B4250] leading-[1.5]">{fb.comments}</p>
+                      )}
+                      <p className="font-mono text-[11.5px] text-[#78808C] tabular-nums">
+                        {formatLocalDateTime(fb.created_at)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

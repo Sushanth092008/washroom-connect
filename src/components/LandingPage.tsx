@@ -11,11 +11,14 @@ export type AppRoute =
   | 'locator'
   | 'report'
   | 'tracking'
+  | 'feedback'
   | 'admin'
   | 'docs';
 
 interface LandingPageProps {
   stats: DashboardStats | null;
+  statsLoading?: boolean;
+  statsError?: string | null;
   activeRoute?: AppRoute;
   onNavigate: (route: AppRoute, options?: { category?: string }) => void;
 }
@@ -23,7 +26,13 @@ interface LandingPageProps {
 const HERO_IMAGE = '/src/assets/images/hero_campus_facility_1796207289786.jpg';
 const CAMPUS_IMAGE = '/src/assets/images/campus_academic_blocks_1796207290526.jpg';
 
-export function LandingPage({ stats, activeRoute = 'landing', onNavigate }: LandingPageProps) {
+export function LandingPage({
+  stats,
+  statsLoading = false,
+  statsError = null,
+  activeRoute = 'landing',
+  onNavigate,
+}: LandingPageProps) {
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [campusImgFailed, setCampusImgFailed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -43,27 +52,28 @@ export function LandingPage({ stats, activeRoute = 'landing', onNavigate }: Land
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF9F7] text-[#1C2026]">
+    <div className="min-h-screen bg-[#FAF9F7] text-[#1C2026] overflow-x-hidden">
       {/* Top Bar (Strict 3-Zone Contract) */}
       <header className="sticky top-0 z-30 bg-[#FFFFFF]/95 backdrop-blur-sm border-b border-[#E5E2DC]">
-        <div className="max-w-[1200px] mx-auto px-5 sm:px-6 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 md:gap-8">
           <button
             type="button"
             onClick={() => handleNav('landing')}
-            className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F47721] rounded-md cursor-pointer"
+            className="min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F47721] rounded-md cursor-pointer"
           >
             <BrandMark />
           </button>
 
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-2 text-[14px] font-medium"
+            className="hidden md:flex items-center gap-1.5 lg:gap-2 text-[14px] font-medium"
           >
             {(
               [
                 ['dashboard', 'Dashboard'],
                 ['locator', 'Locator'],
                 ['tracking', 'Track a Report'],
+                ['feedback', 'Feedback'],
                 ['admin', 'Admin'],
               ] as Array<[AppRoute, string]>
             ).map(([target, label]) => (
@@ -79,14 +89,15 @@ export function LandingPage({ stats, activeRoute = 'landing', onNavigate }: Land
             ))}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <Button
               variant="primary"
               size="md"
               onClick={() => handleNav('report')}
-              className="h-9 px-4 text-[13.5px]"
+              className="h-9 px-2.5 sm:px-4 text-[12.5px] sm:text-[13.5px]"
             >
-              Report an Issue
+              <span className="sm:hidden">Report</span>
+              <span className="hidden sm:inline">Report an Issue</span>
             </Button>
             <button
               type="button"
@@ -111,6 +122,7 @@ export function LandingPage({ stats, activeRoute = 'landing', onNavigate }: Land
                 ['dashboard', 'Student Dashboard'],
                 ['locator', 'Washroom Locator'],
                 ['tracking', 'Track a Report'],
+                ['feedback', 'Visitor Feedback'],
                 ['admin', 'Admin Console'],
                 ['docs', 'Flask Setup & Docs'],
               ] as Array<[AppRoute, string]>
@@ -212,7 +224,13 @@ export function LandingPage({ stats, activeRoute = 'landing', onNavigate }: Land
                   {stats ? stats.total_washrooms : '—'}
                 </p>
                 <p className="mt-1 text-[12.5px] text-[#157347] font-medium">
-                  {stats ? `${stats.operational_washrooms} operational` : 'Loading...'}
+                  {stats
+                    ? `${stats.operational_washrooms} operational`
+                    : statsError
+                    ? 'Status unavailable'
+                    : statsLoading
+                    ? 'Loading...'
+                    : '—'}
                 </p>
               </button>
               <button
@@ -580,6 +598,11 @@ export function LandingPage({ stats, activeRoute = 'landing', onNavigate }: Land
                 <li>
                   <button type="button" onClick={() => handleNav('tracking')} className="hover:text-[#1C2026] transition-colors cursor-pointer">
                     Track a Report
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => handleNav('feedback')} className="hover:text-[#1C2026] transition-colors cursor-pointer">
+                    Visitor Feedback
                   </button>
                 </li>
               </ul>

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   ArrowRight,
   Check,
   CheckCircle2,
   Copy,
+  RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -14,8 +15,8 @@ import {
   type PriorityLevel,
   type Washroom,
 } from '../types/washroom';
-import { formatLocalDateTime, PriorityText } from './BrandMark';
-import { Banner, Button } from './ui';
+import { formatLocalDateTime, OperationalStatusText, PriorityText } from './BrandMark';
+import { Banner, Button, Skeleton } from './ui';
 
 interface IssueReportFormProps {
   preselectedWashroom?: Washroom | null;
@@ -39,6 +40,7 @@ export function IssueReportForm({
 }: IssueReportFormProps) {
   const [washrooms, setWashrooms] = useState<Washroom[]>([]);
   const [loadingWashrooms, setLoadingWashrooms] = useState(true);
+  const [loadWashroomsError, setLoadWashroomsError] = useState<string | null>(null);
 
   const [reporterName, setReporterName] = useState('');
   const [selectedBuilding, setSelectedBuilding] = useState(preselectedWashroom?.building ?? '');
@@ -59,23 +61,26 @@ export function IssueReportForm({
   const submittingRef = useRef(false);
   const categoryRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  useEffect(() => {
-    let active = true;
-    api
-      .getWashrooms()
-      .then((res) => {
-        if (active) setWashrooms(res.washrooms);
-      })
-      .catch(() => {
-        if (active) setError('Unable to load campus washrooms.');
-      })
-      .finally(() => {
-        if (active) setLoadingWashrooms(false);
-      });
-    return () => {
-      active = false;
-    };
+  const loadWashrooms = useCallback(async () => {
+    setLoadingWashrooms(true);
+    setLoadWashroomsError(null);
+    try {
+      const res = await api.getWashrooms();
+      setWashrooms(res.washrooms);
+    } catch (err) {
+      setLoadWashroomsError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to load campus washrooms from the backend server.'
+      );
+    } finally {
+      setLoadingWashrooms(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadWashrooms();
+  }, [loadWashrooms]);
 
   useEffect(() => {
     if (preselectedWashroom) {
@@ -277,8 +282,13 @@ export function IssueReportForm({
     setError(null);
   };
 
-  const startAnotherReport = () => {
+  const startAnotherReport = (keepLocation = true) => {
     setSubmittedComplaint(null);
+    if (!keepLocation) {
+      setSelectedBuilding('');
+      setSelectedFloor('');
+      setWashroomId('');
+    }
     setDescription('');
     setCategory('');
     setPriority('Medium');
@@ -375,8 +385,11 @@ export function IssueReportForm({
               aria-hidden="true"
             />
           </Button>
-          <Button variant="secondary" size="md" onClick={startAnotherReport}>
-            Submit Another Report
+          <Button variant="secondary" size="md" onClick={() => startAnotherReport(true)}>
+            Report Another (Same Washroom)
+          </Button>
+          <Button variant="tertiary" size="md" onClick={() => startAnotherReport(false)}>
+            New Location
           </Button>
         </div>
       </div>
@@ -394,6 +407,52 @@ export function IssueReportForm({
         </p>
       </div>
 
+      {loadingWashrooms ? (
+        <div className="wc-card p-6 sm:p-7 space-y-6">
+          <div className="space-y-2">
+            <Skeleton className="h-5 w-52" />
+            <Skeleton className="h-4 w-72 max-w-full" />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-[#E5E2DC]">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-20 w-full" />
+            ))}
+          </div>
+        </div>
+      ) : loadWashroomsError ? (
+        <div className="space-y-4">
+          <Banner tone="error" title="Unable to load campus washrooms">
+            <div className="space-y-3">
+              <p>{loadWashroomsError}</p>
+              <Button variant="primary" size="sm" onClick={() => void loadWashrooms()}>
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                Retry Loading Washrooms
+              </Button>
+            </div>
+          </Banner>
+        </div>
+      ) : washrooms.length === 0 ? (
+        <div className="wc-card p-8 text-center space-y-3">
+          <h2 className="font-display text-[17px] font-bold text-[#1C2026]">
+            No active washrooms configured
+          </h2>
+          <p className="text-[14px] text-[#666E7A] max-w-md mx-auto">
+            There are currently no active campus washrooms registered in the database. Please ask an administrator to add washrooms or try refreshing.
+          </p>
+          <div>
+            <Button variant="secondary" size="sm" onClick={() => void loadWashrooms()}>
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              Refresh Locations
+            </Button>
+          </div>
+        </div>
+      ) : (
       <form onSubmit={handleSubmit} noValidate className="wc-card p-6 sm:p-7 space-y-7">
         {error && (
           <Banner tone="error" onDismiss={() => setError(null)}>
@@ -460,7 +519,7 @@ export function IssueReportForm({
                 disabled={loadingWashrooms || submitting}
                 className="wc-input px-3.5 py-2 text-[14px]"
               >
-                <option value="">All campus buildings (demo)</option>
+                <option value="">All campus buildings</option>
                 {buildings.map((b) => (
                   <option key={b} value={b}>
                     {b}
@@ -532,6 +591,18 @@ export function IssueReportForm({
                 <p id="report-washroom-error" className="mt-1 text-[12px] text-[#B91C1C]">
                   {fieldErrors.washroomId}
                 </p>
+              )}
+              {selectedWashroom && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-[#4B5260]">
+                  <OperationalStatusText status={selectedWashroom.operational_status} />
+                  <span>
+                    {selectedWashroom.unresolved_count && selectedWashroom.unresolved_count > 0
+                      ? `${selectedWashroom.unresolved_count} open ${
+                          selectedWashroom.unresolved_count === 1 ? 'report' : 'reports'
+                        } already logged`
+                      : 'No open reports'}
+                  </span>
+                </div>
               )}
             </div>
           </div>
@@ -748,6 +819,7 @@ export function IssueReportForm({
           </Button>
         </div>
       </form>
+      )}
     </div>
   );
 }

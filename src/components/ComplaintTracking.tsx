@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Check, RefreshCw, Search, XCircle } from 'lucide-react';
+import { Check, Copy, RefreshCw, Search, XCircle } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import type { Complaint, ComplaintStatus } from '../types/washroom';
 import { formatLocalDateTime, PriorityText, StatusText } from './BrandMark';
@@ -18,6 +18,14 @@ const PIPELINE_STEPS: ComplaintStatus[] = [
   'Resolved',
 ];
 
+const STATUS_EXPLANATIONS: Record<ComplaintStatus, string> = {
+  Submitted: 'Your report has been logged in the system and is waiting for facility staff triage.',
+  'Under Review': 'Campus facility staff are inspecting the reported washroom and verifying the issue.',
+  'In Progress': 'Maintenance personnel are actively working on repairing or restocking the facility.',
+  Resolved: 'The reported issue has been fixed, verified, and closed.',
+  Rejected: 'This report was closed without repair (for example, duplicate or invalid entry). See admin remarks below.',
+};
+
 const SAMPLE_IDS = ['WC-2026-1001', 'WC-2026-1002', 'WC-2026-1003', 'WC-2026-1008'];
 
 export function ComplaintTracking({
@@ -31,9 +39,12 @@ export function ComplaintTracking({
   const [refreshing, setRefreshing] = useState(false);
   const [notFoundId, setNotFoundId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [copiedId, setCopiedId] = useState(false);
 
   const activeComplaintIdRef = useRef<string | null>(null);
   activeComplaintIdRef.current = complaint?.complaint_id ?? null;
+  const lastDataVersionRef = useRef<number>(dataVersion);
 
   const performLookup = useCallback(
     async (
@@ -44,6 +55,12 @@ export function ComplaintTracking({
       if (!trimmed) {
         setNotFoundId(null);
         setError('Enter a report ID such as WC-2026-1001.');
+        return;
+      }
+
+      if (!/^WC-\d{4}-\d{4,6}$/i.test(trimmed)) {
+        setNotFoundId(null);
+        setError('Report ID format should look like WC-2026-1001 (prefix WC-, 4-digit year, and 4–6 digits).');
         return;
       }
 
@@ -64,6 +81,9 @@ export function ComplaintTracking({
         const res = await api.trackComplaint(trimmed);
         setComplaint(res.complaint);
         setQueryId(res.complaint.complaint_id);
+        setRecentIds((prev) =>
+          [res.complaint.complaint_id, ...prev.filter((id) => id !== res.complaint.complaint_id)].slice(0, 5)
+        );
         setNotFoundId(null);
         setError(null);
         onComplaintTracked?.(res.complaint.complaint_id);
@@ -88,11 +108,16 @@ export function ComplaintTracking({
     [onComplaintTracked]
   );
 
-  // Load initial complaint or refresh when admin mutates data
+  // Load initial complaint or refresh when admin mutates data (avoid duplicate fetch after manual lookup)
   useEffect(() => {
-    if (initialComplaintId) {
-      void performLookup(initialComplaintId, { updateInput: true });
+    const versionChanged = lastDataVersionRef.current !== dataVersion;
+    lastDataVersionRef.current = dataVersion;
+
+    if (!initialComplaintId) return;
+    if (!versionChanged && activeComplaintIdRef.current === initialComplaintId.trim().toUpperCase()) {
+      return;
     }
+    void performLookup(initialComplaintId, { updateInput: true });
   }, [initialComplaintId, dataVersion, performLookup]);
 
   // Refresh the currently displayed complaint automatically when returning to this tab
@@ -190,6 +215,22 @@ export function ComplaintTracking({
             </button>
           ))}
         </div>
+
+        {recentIds.length > 0 && (
+          <div className="pt-2.5 border-t border-[#EFECE6] flex flex-wrap items-center gap-2 text-[12px] text-[#666E7A]">
+            <span>Recently checked (this session):</span>
+            {recentIds.map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => void performLookup(id, { updateInput: true })}
+                className="px-2 py-0.5 rounded bg-[#FAF9F7] border border-[#E5E2DC] font-mono font-medium text-[#3B4250] hover:border-[#F47721] hover:text-[#C4550C] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F47721]"
+              >
+                {id}
+              </button>
+            ))}
+          </div>
+        )}
       </form>
 
       {/* Report Not Found State (Preserves Entered ID) */}
@@ -220,9 +261,34 @@ export function ComplaintTracking({
       )}
 
       {error && (
-        <Banner tone="error" onDismiss={() => setError(null)}>
-          {error}
+        <Banner tone="error" title="Could not look up report" onDismiss={() => setError(null)}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{error}</span>
+            {/^WC-\d{4}-\d{4,6}$/i.test(queryId.trim()) && (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={loading}
+                onClick={() => void performLookup(queryId)}
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                Try Again
+              </Button>
+            )}
+          </div>
         </Banner>
+      )}
+
+      {!loading && !complaint && !notFoundId && !error && (
+        <div className="wc-card p-8 text-center space-y-2">
+          <p className="font-display text-[15.5px] font-bold text-[#1C2026]">
+            Enter a report ID to view live progress
+          </p>
+          <p className="text-[13.5px] text-[#666E7A] max-w-md mx-auto leading-[1.55]">
+            Paste the reference ID you received when submitting a report (e.g.,{' '}
+            <span className="font-mono text-[#1C2026]">WC-2026-1001</span>) to view its current stage, timeline, and staff remarks.
+          </p>
+        </div>
       )}
 
       {loading && (
@@ -251,6 +317,29 @@ export function ComplaintTracking({
                   <span className="font-mono text-[13px] font-semibold text-[#C4550C] tabular-nums">
                     {complaint.complaint_id}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(complaint.complaint_id).then(() => {
+                        setCopiedId(true);
+                        window.setTimeout(() => setCopiedId(false), 1800);
+                      }).catch(() => {});
+                    }}
+                    aria-label="Copy report ID"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#E5E2DC] bg-[#FAF9F7] text-[11.5px] font-medium text-[#4B5260] hover:text-[#1C2026] hover:border-[#CFCBC2] transition-colors cursor-pointer"
+                  >
+                    {copiedId ? (
+                      <>
+                        <Check className="w-3 h-3 text-[#157347]" aria-hidden="true" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" aria-hidden="true" />
+                        Copy
+                      </>
+                    )}
+                  </button>
                   <StatusText status={complaint.status} />
                 </div>
                 <h2 className="mt-2 font-display text-[21px] font-bold tracking-[-0.02em] text-[#1C2026]">
@@ -293,13 +382,16 @@ export function ComplaintTracking({
 
             {/* Status Progress */}
             <div>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <p className="text-[12.5px] font-semibold text-[#4B5260]">Status Progress</p>
                 <span className="text-[12px] text-[#666E7A]">
                   Current status:{' '}
                   <strong className="font-semibold text-[#1C2026]">{complaint.status}</strong>
                 </span>
               </div>
+              <p className="mb-3.5 text-[13px] text-[#4B5260] bg-[#FAF9F7] border border-[#EFECE6] rounded-md px-3.5 py-2.5">
+                {STATUS_EXPLANATIONS[complaint.status]}
+              </p>
 
               {complaint.status === 'Rejected' ? (
                 <div className="space-y-3.5">

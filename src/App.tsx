@@ -14,6 +14,7 @@ import {
   Menu,
   Search,
   ShieldCheck,
+  Star,
   X,
 } from 'lucide-react';
 import { api } from './lib/api';
@@ -25,6 +26,8 @@ import { ComplaintTracking } from './components/ComplaintTracking';
 import { IssueReportForm } from './components/IssueReportForm';
 import { LandingPage, type AppRoute } from './components/LandingPage';
 import { StudentDashboard } from './components/StudentDashboard';
+import { VisitorFeedbackForm } from './components/VisitorFeedbackForm';
+import { WashroomCareChatbot } from './components/WashroomCareChatbot';
 import { WashroomLocator } from './components/WashroomLocator';
 import { Button } from './components/ui';
 
@@ -34,6 +37,7 @@ const ROUTE_TITLES: Record<AppRoute, string> = {
   locator: 'Washroom Locator',
   report: 'Report an Issue',
   tracking: 'Track a Report',
+  feedback: 'Visitor Feedback',
   admin: 'Admin Console',
   docs: 'Flask Setup & Docs',
 };
@@ -107,27 +111,34 @@ export default function App() {
 
   if (route === 'landing') {
     return (
-      <LandingPage
-        stats={stats}
-        onNavigate={(nextRoute, opts) =>
-          navigate(nextRoute, {
-            category: opts?.category ?? '',
-            washroom: null,
-          })
-        }
-      />
+      <>
+        <LandingPage
+          stats={stats}
+          statsLoading={statsLoading}
+          statsError={statsError}
+          onNavigate={(nextRoute, opts) =>
+            navigate(nextRoute, {
+              category: opts?.category ?? '',
+              washroom: null,
+            })
+          }
+        />
+        <WashroomCareChatbot stats={stats} onNavigate={navigate} />
+      </>
     );
   }
 
   const studentNavItems: Array<{
     id: AppRoute;
     label: string;
+    shortLabel: string;
     icon: typeof LayoutDashboard;
   }> = [
-    { id: 'dashboard', label: 'Student Dashboard', icon: LayoutDashboard },
-    { id: 'locator', label: 'Washroom Locator', icon: Compass },
-    { id: 'report', label: 'Report an Issue', icon: FileWarning },
-    { id: 'tracking', label: 'Track a Report', icon: Search },
+    { id: 'dashboard', label: 'Student Dashboard', shortLabel: 'Home', icon: LayoutDashboard },
+    { id: 'locator', label: 'Washroom Locator', shortLabel: 'Locator', icon: Compass },
+    { id: 'report', label: 'Report an Issue', shortLabel: 'Report', icon: FileWarning },
+    { id: 'tracking', label: 'Track a Report', shortLabel: 'Track', icon: Search },
+    { id: 'feedback', label: 'Visitor Feedback', shortLabel: 'Feedback', icon: Star },
   ];
 
   const renderSidebarNavButton = (
@@ -346,7 +357,7 @@ export default function App() {
         </header>
 
         {/* Main Content Viewport */}
-        <main key={route} className="flex-1 px-5 py-6 sm:px-8 sm:py-8 max-w-[1240px] w-full mx-auto wc-view-enter">
+        <main key={route} className="flex-1 px-4 pt-5 pb-36 sm:px-8 sm:pt-8 sm:pb-36 lg:pb-10 max-w-[1240px] w-full mx-auto wc-view-enter overflow-x-hidden">
           {route === 'dashboard' && (
             <StudentDashboard
               stats={stats}
@@ -390,6 +401,12 @@ export default function App() {
             />
           )}
 
+          {route === 'feedback' && (
+            <VisitorFeedbackForm
+              onGoReportIssue={() => navigate('report', { category: '', washroom: null })}
+            />
+          )}
+
           {route === 'admin' && (
             <AdminConsole
               adminUser={adminUser}
@@ -401,6 +418,35 @@ export default function App() {
           {route === 'docs' && <AcademicDocsView />}
         </main>
       </div>
+
+      {/* Mobile Bottom Quick-Navigation Bar */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-[#FFFFFF]/95 backdrop-blur-sm border-t border-[#E5E2DC] px-1.5 py-1 flex items-center justify-around"
+      >
+        {studentNavItems.map((item) => {
+          const Icon = item.icon;
+          const active = route === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={active ? 'page' : undefined}
+              onClick={() =>
+                navigate(item.id, item.id === 'report' ? { category: '', washroom: null } : undefined)
+              }
+              className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-md min-w-[56px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F47721] ${
+                active ? 'text-[#C4550C] bg-[#FFF6EE]' : 'text-[#666E7A] hover:text-[#1C2026]'
+              }`}
+            >
+              <Icon className={`w-4 h-4 ${active ? 'text-[#F47721]' : ''}`} aria-hidden="true" />
+              <span className="text-[10.5px] font-medium leading-tight">{item.shortLabel}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <WashroomCareChatbot stats={stats} onNavigate={navigate} hasMobileBottomBar />
     </div>
   );
 }
